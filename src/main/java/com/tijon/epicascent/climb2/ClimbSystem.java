@@ -1,9 +1,11 @@
 package com.tijon.epicascent.climb2;
 
+import com.tijon.epicascent.TijonsEpicAscentMod;
 import com.tijon.epicascent.compat.EpicFightCompat;
 import com.tijon.epicascent.skill.EpicAscentSkills;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import yesman.epicfight.skill.SkillContainer;
@@ -34,6 +36,26 @@ public final class ClimbSystem {
         );
     }
 
+    public static void toggleMovementMode(ServerPlayer player) {
+        ClimbSession session = ClimbRuntime.session(player);
+        session.movementMode = session.movementMode.next();
+        resetEventStep(session);
+        debugStep(player, "movement mode changed mode={} pos={} wallNormal={} anchor={}",
+            session.movementMode,
+            player.position(),
+            session.wallNormal,
+            session.anchorPos
+        );
+        SkillContainer container = EpicAscentSkills.wallClimbContainer(player);
+        if (container != null) {
+            ClimbRuntime.syncAll(container, session);
+        }
+        player.displayClientMessage(
+            Component.literal("Wall climb movement: " + session.movementMode.displayName()),
+            true
+        );
+    }
+
     public static void requestDrop(ServerPlayer player, float inputY, boolean shiftDown) {
         if (shiftDown) {
             requestAction(player, ClimbActionType.DROP_DOWN);
@@ -52,10 +74,31 @@ public final class ClimbSystem {
 
         ClimbSession session = ClimbRuntime.session(player);
         session.clearInputIfExpired(player.tickCount);
-        if (!canStartAction(session, action) || !ClimbStaminaRuntime.consumeAction(container, action)) {
+        if (!canStartAction(session, action)) {
+            debugStep(player, "request blocked action={} mode={} state={} activeAction={} input=({}, {})",
+                action,
+                session.mode,
+                session.state,
+                session.action.type,
+                session.inputX,
+                session.inputY
+            );
+            return false;
+        }
+        if (!ClimbStaminaRuntime.consumeAction(container, action)) {
+            debugStep(player, "request no_stamina action={}", action);
             return false;
         }
 
+        debugStep(player, "request start action={} mode={} state={} input=({}, {}) wallNormal={} anchor={}",
+            action,
+            session.mode,
+            session.state,
+            session.inputX,
+            session.inputY,
+            session.wallNormal,
+            session.anchorPos
+        );
         ClimbActionRuntime.start(player, session, action);
         ClimbRuntime.syncAll(container, session);
         return true;
@@ -128,6 +171,163 @@ public final class ClimbSystem {
         }
     }
 
+    public static void onStepMove(ServerPlayer player, ClimbActionType action) {
+        if (player == null || action == null || !action.isStepMove()) {
+            return;
+        }
+
+        ClimbSession session = ClimbRuntime.session(player);
+        if (!session.isActionMode() || session.action.type != action) {
+            debugStep(player, "step ignored mismatch eventAction={} mode={} state={} activeAction={} moved={}",
+                action,
+                session.mode,
+                session.state,
+                session.action.type,
+                session.action.stepMoved
+            );
+            return;
+        }
+        if (session.action.stepMoved) {
+            debugStep(player, "step ignored duplicate action={} age={} pos={}",
+                action,
+                player.tickCount - session.action.startedTick,
+                player.position()
+            );
+            return;
+        }
+
+        session.action.stepMoved = true;
+        if (!ClimbMovementDriver.applyStepMove(player, session, action)) {
+            debugStep(player, "step failed action={} pos={} wallNormal={} anchor={}",
+                action,
+                player.position(),
+                session.wallNormal,
+                session.anchorPos
+            );
+            ClimbActionRuntime.finish(player, session, false);
+        } else {
+            debugStep(player, "step moved action={} pos={} wallNormal={} anchor={}",
+                action,
+                player.position(),
+                session.wallNormal,
+                session.anchorPos
+            );
+        }
+    }
+
+    public static void onEventContinuousAnimationMove(
+        ServerPlayer player,
+        ClimbActionType action,
+        float prevElapsed,
+        float elapsed,
+        float moveStart,
+        float moveEnd
+    ) {
+        if (player == null || action == null || !action.isStepMove()) {
+            return;
+        }
+
+        ClimbSession session = ClimbRuntime.session(player);
+        if (session.mode != ClimbMode.WALL || session.movementMode != ClimbMovementMode.EVENT_CONTINUOUS) {
+            return;
+        }
+
+        double inputX = deadzone(session.inputX);
+        double inputY = deadzone(session.inputY);
+        ClimbActionType inputAction = stepActionForInput(inputX, inputY);
+        if (inputAction != action) {
+            resetEventStep(session);
+            return;
+        }
+
+        float fraction = eventWindowFraction(prevElapsed, elapsed, moveStart, moveEnd);
+        boolean newWindow = !session.eventMoveWindowActive
+            || session.eventMoveWindowAction != action
+            || elapsed < prevElapsed
+            || fraction + 0.001F < session.eventMoveAppliedFraction;
+
+        if (newWindow) {
+            SkillContainer container = EpicAscentSkills.wallClimbContainer(player);
+            if (container == null || !ClimbStaminaRuntime.consumeAction(container, action)) {
+                debugStep(player, "event window no_stamina action={}", action);
+                resetEventStep(session);
+                return;
+            }
+            if (!ClimbMovementDriver.beginEventWindowStepMove(player, session, action)) {
+                debugStep(player, "event window begin failed action={} pos={} wallNormal={} anchor={}",
+                    action,
+                    player.position(),
+                    session.wallNormal,
+                    session.anchorPos
+                );
+                resetEventStep(session);
+                return;
+            }
+        }
+
+        ClimbMovementDriver.applyEventWindowStepMove(player, session, action, fraction);
+        debugStep(player, "event window move action={} prevElapsed={} elapsed={} window={}-{} fraction={} pos={} wallNormal={} anchor={}",
+            action,
+            prevElapsed,
+            elapsed,
+            moveStart,
+            moveEnd,
+            fraction,
+            player.position(),
+            session.wallNormal,
+            session.anchorPos
+        );
+    }
+
+    public static void onEventContinuousAnimationTrigger(ServerPlayer player, ClimbActionType action) {
+        if (player == null || action == null || !action.isStepMove()) {
+            return;
+        }
+
+        ClimbSession session = ClimbRuntime.session(player);
+        if (session.mode != ClimbMode.WALL || session.movementMode != ClimbMovementMode.EVENT_CONTINUOUS) {
+            return;
+        }
+        if (session.eventSmoothTicksRemaining > 0) {
+            return;
+        }
+
+        double inputX = deadzone(session.inputX);
+        double inputY = deadzone(session.inputY);
+        ClimbActionType inputAction = stepActionForInput(inputX, inputY);
+        if (inputAction != action) {
+            resetEventStep(session);
+            return;
+        }
+
+        SkillContainer container = EpicAscentSkills.wallClimbContainer(player);
+        if (container == null || !ClimbStaminaRuntime.consumeAction(container, action)) {
+            debugStep(player, "event trigger no_stamina action={}", action);
+            resetEventStep(session);
+            return;
+        }
+
+        if (!ClimbMovementDriver.beginSmoothStepMove(player, session, action)) {
+            debugStep(player, "event trigger begin failed action={} pos={} wallNormal={} anchor={}",
+                action,
+                player.position(),
+                session.wallNormal,
+                session.anchorPos
+            );
+            resetEventStep(session);
+            return;
+        }
+
+        session.eventStepAction = action;
+        debugStep(player, "event trigger start action={} ticks={} pos={} wallNormal={} anchor={}",
+            action,
+            session.eventSmoothTicksRemaining,
+            player.position(),
+            session.wallNormal,
+            session.anchorPos
+        );
+    }
+
     private static boolean canStartAction(ClimbSession session, ClimbActionType action) {
         if (session.mode != ClimbMode.WALL || session.action.isActive()) {
             return false;
@@ -136,6 +336,9 @@ public final class ClimbSystem {
         return switch (action) {
             case WALL_MOUNT -> false;
             case LEAP_UP, DROP_DOWN -> session.state == ClimbState.WALL_IDLE || session.state == ClimbState.WALL_MOVE;
+            case STEP_UP, STEP_DOWN, STEP_LEFT, STEP_RIGHT,
+                STEP_UP_LEFT, STEP_UP_RIGHT, STEP_DOWN_LEFT, STEP_DOWN_RIGHT ->
+                session.state == ClimbState.WALL_IDLE || session.state == ClimbState.WALL_MOVE;
             case WALL_DISMOUNT, LEDGE_CLIMB_UP -> true;
             case LEDGE_DROP_DOWN -> false;
             case NONE -> false;
@@ -200,7 +403,45 @@ public final class ClimbSystem {
             ClimbStateMachine.transition(player, session, ClimbState.WALL_IDLE, "no_input");
         }
 
+        if (session.movementMode == ClimbMovementMode.EVENT_CONTINUOUS) {
+            tickEventContinuousMove(player, session, inputX, inputY, moving);
+            return;
+        }
+
         ClimbMovementDriver.applyWallMove(player, session, refreshedContact, inputX, inputY);
+    }
+
+    private static void tickEventContinuousMove(
+        ServerPlayer player,
+        ClimbSession session,
+        double inputX,
+        double inputY,
+        boolean moving
+    ) {
+        ClimbMovementDriver.applyVelocity(player, Vec3.ZERO);
+        if (!moving) {
+            resetEventStep(session);
+            return;
+        }
+
+        ClimbActionType action = stepActionForInput(inputX, inputY);
+        if (!action.isStepMove()) {
+            resetEventStep(session);
+            return;
+        }
+
+        if (session.eventStepAction != ClimbActionType.NONE && session.eventStepAction != action) {
+            resetEventStep(session);
+            return;
+        }
+
+        session.eventStepAction = action;
+    }
+
+    private static void resetEventStep(ClimbSession session) {
+        session.eventStepAction = ClimbActionType.NONE;
+        session.nextEventStepTick = 0;
+        ClimbMovementDriver.cancelSmoothStepMove(session);
     }
 
     private static void tickMountCorrection(ServerPlayer player, ClimbSession session) {
@@ -257,7 +498,42 @@ public final class ClimbSystem {
         return player.level().getBlockCollisions(player, belowFeet).iterator().hasNext();
     }
 
+    private static ClimbActionType stepActionForInput(double inputX, double inputY) {
+        double x = deadzone(inputX);
+        double y = deadzone(inputY);
+
+        if (y > 0.0D && x < 0.0D) return ClimbActionType.STEP_UP_LEFT;
+        if (y > 0.0D && x > 0.0D) return ClimbActionType.STEP_UP_RIGHT;
+        if (y < 0.0D && x < 0.0D) return ClimbActionType.STEP_DOWN_LEFT;
+        if (y < 0.0D && x > 0.0D) return ClimbActionType.STEP_DOWN_RIGHT;
+        if (y > 0.0D) return ClimbActionType.STEP_UP;
+        if (y < 0.0D) return ClimbActionType.STEP_DOWN;
+        if (x < 0.0D) return ClimbActionType.STEP_LEFT;
+        if (x > 0.0D) return ClimbActionType.STEP_RIGHT;
+        return ClimbActionType.NONE;
+    }
+
+    private static float eventWindowFraction(float prevElapsed, float elapsed, float moveStart, float moveEnd) {
+        float frameStep = Math.max(0.0F, elapsed - prevElapsed);
+        float sampleElapsed = Math.min(elapsed + frameStep, moveEnd);
+        float duration = Math.max(0.001F, moveEnd - moveStart);
+        return Mth.clamp((sampleElapsed - moveStart) / duration, 0.0F, 1.0F);
+    }
+
     static void faceWall(ServerPlayer player, Vec3 wallNormal) {
         ClimbActionRuntime.onWallFacingTick(player, wallNormal);
+    }
+
+    static void debugStep(ServerPlayer player, String message, Object... args) {
+        if (ClimbDebug.ENABLED) {
+            TijonsEpicAscentMod.LOGGER.debug("[epicascent:climb2:step] player={} " + message, prependPlayerName(player, args));
+        }
+    }
+
+    private static Object[] prependPlayerName(ServerPlayer player, Object[] args) {
+        Object[] values = new Object[args.length + 1];
+        values[0] = player == null ? "<null>" : player.getGameProfile().getName();
+        System.arraycopy(args, 0, values, 1, args.length);
+        return values;
     }
 }

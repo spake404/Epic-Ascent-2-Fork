@@ -59,6 +59,8 @@ public final class ClimbRuntime {
         container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_MODE.get(), modeValue.ordinal());
         container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_STATE.get(), stateValue.ordinal());
         container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_ANIMATION.get(), animation == null ? 0 : animation.ordinal());
+        container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_STEP_MOVEMENT.get(), false);
+        container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_MOVEMENT_MODE.get(), session.movementMode.ordinal());
         container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get(), hasWallData ? session.wallNormal : Vec3.ZERO);
         container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_ANCHOR_POS.get(), hasWallData ? session.anchorPos : Vec3.ZERO);
     }

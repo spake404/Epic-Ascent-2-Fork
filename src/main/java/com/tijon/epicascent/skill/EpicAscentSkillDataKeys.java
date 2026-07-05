@@ -44,6 +44,16 @@ public final class EpicAscentSkillDataKeys {
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.INTEGER, 0, false, WallClimbSkill.class)
     );
 
+    public static final RegistryObject<SkillDataKey<Boolean>> CLIMB_STEP_MOVEMENT = DATA_KEYS.register(
+        "climb_step_movement",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.BOOLEAN, false, false, WallClimbSkill.class)
+    );
+
+    public static final RegistryObject<SkillDataKey<Integer>> CLIMB_MOVEMENT_MODE = DATA_KEYS.register(
+        "climb_movement_mode",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.INTEGER, 0, false, WallClimbSkill.class)
+    );
+
     public static final RegistryObject<SkillDataKey<Vec3>> CLIMB_WALL_NORMAL = DATA_KEYS.register(
         "climb_wall_normal",
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.VEC3, Vec3.ZERO, false, WallClimbSkill.class)

@@ -16,6 +16,8 @@ import yesman.epicfight.world.capabilities.entitypatch.player.ServerPlayerPatch;
 public final class ClimbActionRuntime {
     private static final int MOUNT_TICKS_FALLBACK = 28;
     private static final int ACTION_TIMEOUT_TICKS = 80;
+    private static final int STEP_MOVE_EVENT_TICKS = Math.max(1, Mth.ceil(EpicAscentAnimations.STEP_MOVE_EVENT_TIME * 20.0F));
+    private static final int STEP_ACTION_TICKS = 18;
 
     private ClimbActionRuntime() {
     }
@@ -25,16 +27,26 @@ public final class ClimbActionRuntime {
         session.clearInput();
         lockModelYaw(player, session, action, true);
 
-        if (action.takesOverVelocity()) {
+        if (action.takesOverVelocity() || action.isStepMove()) {
             ClimbMovementDriver.applyVelocity(player, Vec3.ZERO);
         }
 
-        if (action == ClimbActionType.LEDGE_CLIMB_UP) {
+        if (action == ClimbActionType.LEDGE_CLIMB_UP || action.isStepMove()) {
             player.setNoGravity(true);
             player.fallDistance = 0.0F;
         } else if (!action.returnsToWall()) {
             player.setNoGravity(false);
             ClimbMovementDriver.applyVelocity(player, Vec3.ZERO);
+        }
+
+        if (action.isStepMove()) {
+            ClimbSystem.debugStep(player, "action start action={} tick={} pos={} wallNormal={} anchor={}",
+                action,
+                player.tickCount,
+                player.position(),
+                session.wallNormal,
+                session.anchorPos
+            );
         }
 
         playAnimation(player, action);
@@ -52,6 +64,31 @@ public final class ClimbActionRuntime {
                 finish(player, session, false);
                 return;
             }
+        }
+
+        if (session.action.type.isStepMove() && !session.action.stepMoved
+            && player.tickCount - session.action.startedTick >= STEP_MOVE_EVENT_TICKS) {
+            ClimbSystem.debugStep(player, "fallback step event action={} age={} tick={} pos={} wallNormal={} anchor={}",
+                session.action.type,
+                player.tickCount - session.action.startedTick,
+                player.tickCount,
+                player.position(),
+                session.wallNormal,
+                session.anchorPos
+            );
+            ClimbSystem.onStepMove(player, session.action.type);
+        }
+        if (session.action.type.isStepMove() && player.tickCount - session.action.startedTick >= STEP_ACTION_TICKS) {
+            ClimbSystem.debugStep(player, "step action finish action={} age={} moved={} pos={} wallNormal={} anchor={}",
+                session.action.type,
+                player.tickCount - session.action.startedTick,
+                session.action.stepMoved,
+                player.position(),
+                session.wallNormal,
+                session.anchorPos
+            );
+            finish(player, session, false);
+            return;
         }
 
         if (ClimbDebug.ENABLED && session.action.type == ClimbActionType.LEAP_UP) {
@@ -81,9 +118,20 @@ public final class ClimbActionRuntime {
         lockModelYaw(player, session, action, false);
         if (action == ClimbActionType.LEAP_UP
             || action == ClimbActionType.WALL_MOUNT
-            || action == ClimbActionType.LEDGE_CLIMB_UP) {
+            || action == ClimbActionType.LEDGE_CLIMB_UP
+            || action.isStepMove()) {
             player.setNoGravity(true);
             player.fallDistance = 0.0F;
+        }
+
+        if (action.isStepMove()) {
+            ClimbSystem.debugStep(player, "animation begin action={} tick={} pos={} wallNormal={} anchor={}",
+                action,
+                player.tickCount,
+                player.position(),
+                session.wallNormal,
+                session.anchorPos
+            );
         }
 
         if (ClimbDebug.ENABLED && action == ClimbActionType.LEAP_UP) {
@@ -222,14 +270,7 @@ public final class ClimbActionRuntime {
         ClimbActionType action = session.action.type;
         session.clearAction();
 
-        if (action == ClimbActionType.WALL_MOUNT && action.returnsToWall() && !timeout) {
-            session.beginWall(ClimbState.WALL_IDLE);
-            player.setNoGravity(true);
-            player.fallDistance = 0.0F;
-            return;
-        }
-
-        if (action == ClimbActionType.LEAP_UP && action.returnsToWall() && !timeout) {
+        if (action.returnsToWall() && !timeout) {
             session.beginWall(ClimbState.WALL_IDLE);
             player.setNoGravity(true);
             player.fallDistance = 0.0F;

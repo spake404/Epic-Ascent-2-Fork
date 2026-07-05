@@ -16,8 +16,14 @@ public final class ClimbStaminaRuntime {
     @SuppressWarnings("unchecked")
     public static void tick(SkillContainer container, Skill skill) {
         boolean climbing = container.getDataManager().getDataValue((SkillDataKey<Boolean>) EpicAscentSkillDataKeys.WALL_CLIMBING.get());
+        ClimbMovementMode movementMode = movementModeFromData(container);
         ClimbAnimationKey animation = animationFromData(container);
         if (!climbing || animation == null) {
+            resetOneShotCharge(container);
+            return;
+        }
+
+        if (movementMode != ClimbMovementMode.CONTINUOUS) {
             resetOneShotCharge(container);
             return;
         }
@@ -46,6 +52,13 @@ public final class ClimbStaminaRuntime {
         int animationId = container.getDataManager().getDataValue((SkillDataKey<Integer>) EpicAscentSkillDataKeys.CLIMB_ANIMATION.get());
         ClimbAnimationKey[] values = ClimbAnimationKey.values();
         return animationId >= 0 && animationId < values.length ? values[animationId] : null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ClimbMovementMode movementModeFromData(SkillContainer container) {
+        int modeId = container.getDataManager().getDataValue((SkillDataKey<Integer>) EpicAscentSkillDataKeys.CLIMB_MOVEMENT_MODE.get());
+        ClimbMovementMode[] values = ClimbMovementMode.values();
+        return modeId >= 0 && modeId < values.length ? values[modeId] : ClimbMovementMode.CONTINUOUS;
     }
 
     private static boolean isMovement(ClimbAnimationKey animation) {

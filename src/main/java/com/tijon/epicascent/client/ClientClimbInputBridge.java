@@ -138,10 +138,12 @@ public final class ClientClimbInputBridge {
         }
         ClientClimbPrediction.suppressVanillaInput(input);
         if (!wallMode) {
+            syncClientInputSkillData();
             return;
         }
 
-        if (wallMode && !event.getPlayerPatch().getEntityState().inaction()) {
+        if (ClientClimbStateTracker.movementMode() == com.tijon.epicascent.climb2.ClimbMovementMode.CONTINUOUS
+            && !event.getPlayerPatch().getEntityState().inaction()) {
             ClientClimbPrediction.applyWallMotion(currentInputX, currentInputY);
         }
         syncClientInputSkillData();

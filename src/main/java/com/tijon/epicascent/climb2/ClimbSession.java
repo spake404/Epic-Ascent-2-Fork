@@ -18,6 +18,15 @@ public final class ClimbSession {
     int candidateWallTicks;
     final ClimbActionContext action = new ClimbActionContext();
     LeapCurveMode leapCurveMode = LeapCurveMode.EASE_OUT_CUBIC;
+    ClimbMovementMode movementMode = ClimbMovementMode.CONTINUOUS;
+    ClimbActionType eventStepAction = ClimbActionType.NONE;
+    int nextEventStepTick;
+    Vec3 eventSmoothDelta = Vec3.ZERO;
+    int eventSmoothTicksRemaining;
+    boolean eventMoveWindowActive;
+    ClimbActionType eventMoveWindowAction = ClimbActionType.NONE;
+    float eventMoveAppliedFraction;
+    int eventMoveLastCallbackTick;
     boolean restoredGravity;
 
     public ClimbMode mode() {
@@ -61,6 +70,14 @@ public final class ClimbSession {
         action.set(type, tick, wallNormal, anchorPos);
         stateTicks = 0;
         lostWallTicks = 0;
+        eventStepAction = ClimbActionType.NONE;
+        nextEventStepTick = 0;
+        eventSmoothDelta = Vec3.ZERO;
+        eventSmoothTicksRemaining = 0;
+        eventMoveWindowActive = false;
+        eventMoveWindowAction = ClimbActionType.NONE;
+        eventMoveAppliedFraction = 0.0F;
+        eventMoveLastCallbackTick = 0;
     }
 
     void clearAction() {
@@ -94,6 +111,14 @@ public final class ClimbSession {
         candidateWallNormal = Vec3.ZERO;
         candidateWallTicks = 0;
         action.clear();
+        eventStepAction = ClimbActionType.NONE;
+        nextEventStepTick = 0;
+        eventSmoothDelta = Vec3.ZERO;
+        eventSmoothTicksRemaining = 0;
+        eventMoveWindowActive = false;
+        eventMoveWindowAction = ClimbActionType.NONE;
+        eventMoveAppliedFraction = 0.0F;
+        eventMoveLastCallbackTick = 0;
         restoredGravity = false;
     }
 }

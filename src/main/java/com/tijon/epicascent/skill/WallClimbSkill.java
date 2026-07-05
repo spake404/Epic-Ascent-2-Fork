@@ -35,6 +35,8 @@ public class WallClimbSkill extends Skill {
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_INPUT_X.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_INPUT_Y.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_ANIMATION.get());
+        registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_STEP_MOVEMENT.get());
+        registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_MOVEMENT_MODE.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_ANCHOR_POS.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.LAST_STAMINA_ACTION.get());
@@ -71,14 +73,24 @@ public class WallClimbSkill extends Skill {
         }
 
         ClimbSkillAction action = args.readEnum(ClimbSkillAction.class);
-        float inputY = args.readableBytes() >= Float.BYTES ? args.readFloat() : 0.0F;
-        boolean shiftDown = args.readableBytes() > 0 && args.readBoolean();
         ServerPlayer player = container.getServerExecutor().getOriginal();
 
         switch (action) {
             case LEAP_UP -> ClimbSystem.requestAction(player, ClimbActionType.LEAP_UP);
-            case DROP_DOWN -> ClimbSystem.requestDrop(player, inputY, shiftDown);
+            case DROP_DOWN -> {
+                float inputY = args.readableBytes() >= Float.BYTES ? args.readFloat() : 0.0F;
+                boolean shiftDown = args.readableBytes() > 0 && args.readBoolean();
+                ClimbSystem.requestDrop(player, inputY, shiftDown);
+            }
             case TOGGLE_LEAP_CURVE -> ClimbSystem.toggleLeapCurve(player);
+            case TOGGLE_MOVEMENT_MODE -> ClimbSystem.toggleMovementMode(player);
+            case EVENT_WINDOW_MOVE -> {
+                if (args.readableBytes() <= 0) {
+                    return;
+                }
+                ClimbActionType moveAction = args.readEnum(ClimbActionType.class);
+                ClimbSystem.onEventContinuousAnimationTrigger(player, moveAction);
+            }
         }
     }
 

@@ -60,6 +60,29 @@ public final class ClimbActionController {
         return animation;
     }
 
+    public static ActionAnimation attachStepMoveEvent(ActionAnimation animation, ClimbActionType action, float time) {
+        animation.addEvents(
+            StaticAnimationProperty.TICK_EVENTS,
+            AnimationEvent.InTimeEvent.create(time, (entitypatch, asset, params) -> onStepMove(entitypatch, action), AnimationEvent.Side.BOTH)
+        );
+        return animation;
+    }
+
+    public static StaticAnimation attachEventContinuousMoveTrigger(
+        StaticAnimation animation,
+        ClimbEventStepProfiles.Trigger trigger
+    ) {
+        animation.addEvents(
+            StaticAnimationProperty.TICK_EVENTS,
+            AnimationEvent.InTimeEvent.create(
+                trigger.timeSeconds(),
+                (entitypatch, asset, params) -> onEventContinuousTrigger(entitypatch, trigger),
+                AnimationEvent.Side.BOTH
+            )
+        );
+        return animation;
+    }
+
     private static void onBegin(LivingEntityPatch<?> entitypatch, ClimbActionType action) {
         ServerPlayer player = serverPlayer(entitypatch);
         if (player != null) {
@@ -129,6 +152,34 @@ public final class ClimbActionController {
     private static ServerPlayer serverPlayer(LivingEntityPatch<?> entitypatch) {
         Entity entity = entitypatch.getOriginal();
         return entity instanceof ServerPlayer serverPlayer ? serverPlayer : null;
+    }
+
+    private static void onStepMove(LivingEntityPatch<?> entitypatch, ClimbActionType action) {
+        ServerPlayer player = serverPlayer(entitypatch);
+        if (player == null) {
+            ClientStepMovementBridge.apply(entitypatch.getOriginal(), action);
+            return;
+        }
+
+        ClimbSystem.debugStep(player, "animation step event action={} tick={} pos={}",
+            action,
+            player.tickCount,
+            player.position()
+        );
+        ClimbSystem.onStepMove(player, action);
+    }
+
+    private static void onEventContinuousTrigger(
+        LivingEntityPatch<?> entitypatch,
+        ClimbEventStepProfiles.Trigger trigger
+    ) {
+        ServerPlayer player = serverPlayer(entitypatch);
+        if (player == null) {
+            ClientStepMovementBridge.applyEventTrigger(entitypatch.getOriginal(), trigger.action());
+            return;
+        }
+
+        ClimbSystem.onEventContinuousAnimationTrigger(player, trigger.action());
     }
 
     private static void onLeapWallDistanceBegin(LivingEntityPatch<?> entitypatch) {

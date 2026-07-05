@@ -1,6 +1,7 @@
 package com.tijon.epicascent.client;
 
 import com.tijon.epicascent.TijonsEpicAscentMod;
+import com.tijon.epicascent.climb2.ClimbMovementMode;
 import com.tijon.epicascent.climb2.ClimbSkillAction;
 import com.tijon.epicascent.climb2.ClimbState;
 import io.netty.buffer.Unpooled;
@@ -19,6 +20,7 @@ import yesman.epicfight.skill.SkillSlots;
 public final class ClientInputHandler {
     private static boolean jumpWasDown;
     private static boolean numpad8WasDown;
+    private static boolean numpad9WasDown;
     private static boolean dropSentForCurrentHold;
 
     private ClientInputHandler() {
@@ -38,6 +40,7 @@ public final class ClientInputHandler {
         if (mc.player == null) {
             jumpWasDown = false;
             numpad8WasDown = false;
+            numpad9WasDown = false;
             dropSentForCurrentHold = false;
             return;
         }
@@ -57,8 +60,12 @@ public final class ClientInputHandler {
         boolean shiftDown = mc.options.keyShift.isDown();
         boolean jumpDown = mc.options.keyJump.isDown();
         boolean numpad8Down = GLFW.glfwGetKey(mc.getWindow().getWindow(), GLFW.GLFW_KEY_KP_8) == GLFW.GLFW_PRESS;
+        boolean numpad9Down = GLFW.glfwGetKey(mc.getWindow().getWindow(), GLFW.GLFW_KEY_KP_9) == GLFW.GLFW_PRESS;
         if (numpad8Down && !numpad8WasDown) {
             sendSkillAction(ClimbSkillAction.TOGGLE_LEAP_CURVE, inputY, shiftDown);
+        }
+        if (numpad9Down && !numpad9WasDown) {
+            sendSkillAction(ClimbSkillAction.TOGGLE_MOVEMENT_MODE, inputY, shiftDown);
         }
 
         boolean canLeap = climbLatched
@@ -79,8 +86,15 @@ public final class ClientInputHandler {
             dropSentForCurrentHold = false;
         }
 
+        if (climbLatched && ClientClimbStateTracker.movementMode() == ClimbMovementMode.EVENT_CONTINUOUS) {
+            ClientStepMovementPrediction.tickEventContinuous(inputX, inputY);
+        } else {
+            ClientStepMovementPrediction.resetEventContinuous();
+        }
+
         jumpWasDown = jumpDown;
         numpad8WasDown = numpad8Down;
+        numpad9WasDown = numpad9Down;
     }
 
     private static void sendSkillAction(ClimbSkillAction action, float inputY, boolean shiftDown) {

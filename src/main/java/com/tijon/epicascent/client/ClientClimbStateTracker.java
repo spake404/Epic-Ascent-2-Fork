@@ -2,6 +2,7 @@ package com.tijon.epicascent.client;
 
 import com.tijon.epicascent.climb2.ClimbOrientation;
 import com.tijon.epicascent.climb2.ClimbMode;
+import com.tijon.epicascent.climb2.ClimbMovementMode;
 import com.tijon.epicascent.climb2.ClimbState;
 import com.tijon.epicascent.skill.EpicAscentSkillDataKeys;
 import com.tijon.epicascent.skill.EpicAscentSkills;
@@ -16,6 +17,8 @@ public final class ClientClimbStateTracker {
     private static ClimbMode mode = ClimbMode.NONE;
     private static boolean dismounting;
     private static boolean modelYawLocked;
+    private static boolean stepMovement;
+    private static ClimbMovementMode movementMode = ClimbMovementMode.CONTINUOUS;
     private static ClimbState state = ClimbState.NONE;
     private static Vec3 wallNormal = Vec3.ZERO;
     private static Vec3 anchorPos = Vec3.ZERO;
@@ -44,6 +47,8 @@ public final class ClientClimbStateTracker {
 
         mode = modeFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_MODE.get()));
         state = stateFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_STATE.get()));
+        stepMovement = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_STEP_MOVEMENT.get());
+        movementMode = movementModeFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_MOVEMENT_MODE.get()));
         dismounting = state == ClimbState.DETACH;
         wallNormal = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get());
         anchorPos = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_ANCHOR_POS.get());
@@ -52,6 +57,8 @@ public final class ClientClimbStateTracker {
     private static void clear() {
         mode = ClimbMode.NONE;
         dismounting = false;
+        stepMovement = false;
+        movementMode = ClimbMovementMode.CONTINUOUS;
         state = ClimbState.NONE;
         wallNormal = Vec3.ZERO;
         anchorPos = Vec3.ZERO;
@@ -65,6 +72,11 @@ public final class ClientClimbStateTracker {
     private static ClimbState stateFromId(int id) {
         ClimbState[] values = ClimbState.values();
         return id >= 0 && id < values.length ? values[id] : ClimbState.NONE;
+    }
+
+    private static ClimbMovementMode movementModeFromId(int id) {
+        ClimbMovementMode[] values = ClimbMovementMode.values();
+        return id >= 0 && id < values.length ? values[id] : ClimbMovementMode.CONTINUOUS;
     }
 
     public static void tickLocalFacing() {
@@ -104,6 +116,14 @@ public final class ClientClimbStateTracker {
 
     public static boolean isActionMode() {
         return mode == ClimbMode.ACTION;
+    }
+
+    public static boolean isStepMovement() {
+        return stepMovement;
+    }
+
+    public static ClimbMovementMode movementMode() {
+        return movementMode;
     }
 
     public static boolean isDismounting() {
