@@ -32,6 +32,7 @@ minecraft {
             workingDirectory project.file('run')
             property 'forge.logging.markers', 'REGISTRIES'
             property 'forge.logging.console.level', 'debug'
+            property 'epicascent.climb.debug', 'true'
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
             args '-mixin.config=mixins.epicfight.json'
@@ -96,8 +97,10 @@ dependencies {
 
     if (efRuntimeFromRepo.exists()) {
         compileOnly name: "epic-fight-${epicfight_repo_version}-mc${minecraft_version}-forge", ext: 'jar'
+        runtimeOnly fg.deobf("curse.maven:epic-fight-mod-405076:8049910")
     } else {
         compileOnly name: 'epic-fight-20.14.10-mc1.20.1-forge', ext: 'jar'
+        runtimeOnly fg.deobf("curse.maven:epic-fight-mod-405076:8049910")
     }
 
     // Temporary in-game config UI for tuning values.
@@ -152,7 +155,10 @@ tasks.register('syncEpicFightDevOutputs') {
 }
 
 tasks.matching { it.name == 'runClient' || it.name == 'runServer' }.configureEach {
-    dependsOn(tasks.named('syncEpicFightDevOutputs'))
+    if (file("${epicfight_repo_dir}/build/classes/java/main").exists()
+            && file("${epicfight_repo_dir}/build/resources/main").exists()) {
+        dependsOn(tasks.named('syncEpicFightDevOutputs'))
+    }
 }
 
 tasks.named('processResources', ProcessResources).configure {

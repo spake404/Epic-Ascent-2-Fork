@@ -1,0 +1,13 @@
+{
+  "nodes": [
+    {
+      "ability_points": 0,
+      "hidden": false,
+      "position_in_screen": [
+        200,
+        100
+      ],
+      "skill": "epicascent:wall_climb"
+    }
+  ]
+}

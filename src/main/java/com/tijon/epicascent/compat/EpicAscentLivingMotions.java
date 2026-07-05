@@ -1,0 +1,26 @@
+package com.tijon.epicascent.compat;
+
+import yesman.epicfight.api.animation.LivingMotion;
+
+public enum EpicAscentLivingMotions implements LivingMotion {
+    CLIMB_IDLE,
+    CLIMB_UP,
+    CLIMB_DOWN,
+    CLIMB_LEFT,
+    CLIMB_RIGHT,
+    CLIMB_UP_LEFT,
+    CLIMB_UP_RIGHT,
+    CLIMB_DOWN_LEFT,
+    CLIMB_DOWN_RIGHT;
+
+    private final int id;
+
+    EpicAscentLivingMotions() {
+        this.id = LivingMotion.ENUM_MANAGER.assign(this);
+    }
+
+    @Override
+    public int universalOrdinal() {
+        return id;
+    }
+}

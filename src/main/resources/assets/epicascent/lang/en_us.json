@@ -1,3 +1,5 @@
 {
-  "itemGroup.epicascent": "Tijon's Epic Ascent"
+  "itemGroup.epicascent": "Tijon's Epic Ascent",
+  "skill.epicascent.wall_climb": "Wall Climb",
+  "skill.epicascent.wall_climb.tooltip": "Climb vertical walls with Epic Fight movement control."
 }

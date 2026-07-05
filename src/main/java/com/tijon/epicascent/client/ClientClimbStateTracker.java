@@ -1,90 +1,109 @@
 package com.tijon.epicascent.client;
 
+import com.tijon.epicascent.climb2.ClimbOrientation;
+import com.tijon.epicascent.climb2.ClimbMode;
+import com.tijon.epicascent.climb2.ClimbState;
+import com.tijon.epicascent.skill.EpicAscentSkillDataKeys;
+import com.tijon.epicascent.skill.EpicAscentSkills;
 import net.minecraft.client.Minecraft;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.util.Mth;
+import yesman.epicfight.skill.SkillContainer;
+import yesman.epicfight.skill.SkillSlots;
+import yesman.epicfight.client.world.capabilites.entitypatch.player.LocalPlayerPatch;
+import yesman.epicfight.world.capabilities.EpicFightCapabilities;
 
 public final class ClientClimbStateTracker {
-    private static final int POST_LOCK_SMOOTH_TICKS = 8;
-    private static boolean latched;
+    private static ClimbMode mode = ClimbMode.NONE;
     private static boolean dismounting;
-    private static boolean inputLocked;
-    private static boolean hardSnapAnchor;
+    private static boolean modelYawLocked;
+    private static ClimbState state = ClimbState.NONE;
     private static Vec3 wallNormal = Vec3.ZERO;
     private static Vec3 anchorPos = Vec3.ZERO;
-    private static Vec3 prevAnchorPos = Vec3.ZERO;
-    private static int postLockSmoothTicks;
 
     private ClientClimbStateTracker() {
     }
 
-    public static void applySync(
-        boolean latchedNow,
-        boolean dismountingNow,
-        boolean inputLockedNow,
-        boolean hardSnapAnchorNow,
-        Vec3 normal,
-        Vec3 anchorPosNow
-    ) {
-        if (inputLockedNow) {
-            postLockSmoothTicks = POST_LOCK_SMOOTH_TICKS;
-        } else if (postLockSmoothTicks > 0) {
-            postLockSmoothTicks--;
+    public static void refreshFromSkillData() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            clear();
+            return;
         }
-        latched = latchedNow;
-        dismounting = dismountingNow;
-        inputLocked = inputLockedNow;
-        hardSnapAnchor = hardSnapAnchorNow;
-        wallNormal = normal == null ? Vec3.ZERO : normal;
-        prevAnchorPos = anchorPos;
-        anchorPos = anchorPosNow == null ? Vec3.ZERO : anchorPosNow;
+
+        LocalPlayerPatch patch = EpicFightCapabilities.getLocalPlayerPatch(mc.player);
+        if (patch == null) {
+            clear();
+            return;
+        }
+
+        SkillContainer container = patch.getSkill(SkillSlots.MOVER);
+        if (container == null || EpicAscentSkills.WALL_CLIMB == null || !container.hasSkill(EpicAscentSkills.WALL_CLIMB)) {
+            clear();
+            return;
+        }
+
+        mode = modeFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_MODE.get()));
+        state = stateFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_STATE.get()));
+        dismounting = state == ClimbState.DETACH;
+        wallNormal = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get());
+        anchorPos = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_ANCHOR_POS.get());
     }
 
-    public static void tickLocalVisualLock() {
-        if (!latched || wallNormal.lengthSqr() < 1.0E-6D) {
-            return;
-        }
+    private static void clear() {
+        mode = ClimbMode.NONE;
+        dismounting = false;
+        state = ClimbState.NONE;
+        wallNormal = Vec3.ZERO;
+        anchorPos = Vec3.ZERO;
+    }
 
+    private static ClimbMode modeFromId(int id) {
+        ClimbMode[] values = ClimbMode.values();
+        return id >= 0 && id < values.length ? values[id] : ClimbMode.NONE;
+    }
+
+    private static ClimbState stateFromId(int id) {
+        ClimbState[] values = ClimbState.values();
+        return id >= 0 && id < values.length ? values[id] : ClimbState.NONE;
+    }
+
+    public static void tickLocalFacing() {
         Minecraft mc = Minecraft.getInstance();
-        Player player = mc.player;
-        if (player == null) {
+        if (mc.player == null) {
             return;
         }
 
-        if (anchorPos.lengthSqr() > 1.0E-6D) {
-            Vec3 current = player.position();
-            double distSqr = current.distanceToSqr(anchorPos);
-            boolean preserveSmooth = inputLocked || postLockSmoothTicks > 0;
-            // Never hard-snap during/just-after leap lock; keep continuous camera motion.
-            if (dismounting || hardSnapAnchor) {
-                player.setPos(anchorPos.x, anchorPos.y, anchorPos.z);
-            } else if (distSqr > 1.0E-4D) {
-                double dy = anchorPos.y - current.y;
-                // Quicker continuous follow from first-to-last leap root motion.
-                double followAlpha;
-                if (preserveSmooth) {
-                    followAlpha = dy > 0.18D ? 0.985D : (dy > 0.04D ? 0.955D : 0.86D);
-                } else {
-                    followAlpha = dy > 0.18D ? 0.92D : (dy > 0.04D ? 0.82D : 0.58D);
-                }
-                Vec3 blended = current.lerp(anchorPos, followAlpha);
-                player.setPos(blended.x, blended.y, blended.z);
-            }
-            if (dismounting || inputLocked) {
-                player.setDeltaMovement(Vec3.ZERO);
-            }
+        LocalPlayerPatch patch = EpicFightCapabilities.getLocalPlayerPatch(mc.player);
+        if (patch == null) {
+            return;
         }
 
-        Vec3 intoWall = wallNormal.scale(-1.0D);
-        float yaw = (float) (Mth.atan2(intoWall.x, intoWall.z) * (180.0D / Math.PI));
-        // Lock body only; keep camera/head free while latched.
-        player.setYBodyRot(yaw);
-        player.yBodyRotO = yaw;
+        if (mode != ClimbMode.WALL || wallNormal.lengthSqr() < 1.0E-6D) {
+            if (modelYawLocked) {
+                patch.disableModelYRot(false);
+                modelYawLocked = false;
+            }
+            return;
+        }
+
+        patch.setModelYRot(ClimbOrientation.modelYawFacingWall(wallNormal), false);
+        modelYawLocked = true;
     }
 
     public static boolean isLatched() {
-        return latched;
+        return mode != ClimbMode.NONE;
+    }
+
+    public static ClimbMode mode() {
+        return mode;
+    }
+
+    public static boolean isWallMode() {
+        return mode == ClimbMode.WALL;
+    }
+
+    public static boolean isActionMode() {
+        return mode == ClimbMode.ACTION;
     }
 
     public static boolean isDismounting() {
@@ -92,6 +111,18 @@ public final class ClientClimbStateTracker {
     }
 
     public static boolean isInputLocked() {
-        return inputLocked;
+        return mode == ClimbMode.ACTION;
+    }
+
+    public static Vec3 wallNormal() {
+        return wallNormal;
+    }
+
+    public static Vec3 anchorPos() {
+        return anchorPos;
+    }
+
+    public static ClimbState state() {
+        return state;
     }
 }
