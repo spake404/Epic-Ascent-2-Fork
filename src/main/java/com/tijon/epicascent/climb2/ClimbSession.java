@@ -1,33 +1,32 @@
 package com.tijon.epicascent.climb2;
 
+import com.tijon.epicascent.climb2.action.ClimbActionContext;
+import com.tijon.epicascent.climb2.action.ClimbActionType;
+import com.tijon.epicascent.climb2.movement.LeapCurveMode;
 import net.minecraft.world.phys.Vec3;
 
 public final class ClimbSession {
-    ClimbMode mode = ClimbMode.NONE;
-    ClimbState state = ClimbState.NONE;
-    int stateTicks;
-    int lostWallTicks;
-    float inputX;
-    float inputY;
-    int inputExpiresAtTick;
-    Vec3 wallNormal = Vec3.ZERO;
-    Vec3 mountStartPos = Vec3.ZERO;
-    Vec3 mountTargetPos = Vec3.ZERO;
-    Vec3 anchorPos = Vec3.ZERO;
-    Vec3 candidateWallNormal = Vec3.ZERO;
-    int candidateWallTicks;
-    final ClimbActionContext action = new ClimbActionContext();
-    LeapCurveMode leapCurveMode = LeapCurveMode.EASE_OUT_CUBIC;
-    ClimbMovementMode movementMode = ClimbMovementMode.CONTINUOUS;
-    ClimbActionType eventStepAction = ClimbActionType.NONE;
-    int nextEventStepTick;
-    Vec3 eventSmoothDelta = Vec3.ZERO;
-    int eventSmoothTicksRemaining;
-    boolean eventMoveWindowActive;
-    ClimbActionType eventMoveWindowAction = ClimbActionType.NONE;
-    float eventMoveAppliedFraction;
-    int eventMoveLastCallbackTick;
-    boolean restoredGravity;
+    public ClimbMode mode = ClimbMode.NONE;
+    public ClimbState state = ClimbState.NONE;
+    public int stateTicks;
+    public int lostWallTicks;
+    public float inputX;
+    public float inputY;
+    public int inputExpiresAtTick;
+    public Vec3 wallNormal = Vec3.ZERO;
+    public Vec3 mountStartPos = Vec3.ZERO;
+    public Vec3 mountTargetPos = Vec3.ZERO;
+    public Vec3 anchorPos = Vec3.ZERO;
+    public Vec3 candidateWallNormal = Vec3.ZERO;
+    public int candidateWallTicks;
+    public final ClimbActionContext action = new ClimbActionContext();
+    public LeapCurveMode leapCurveMode = LeapCurveMode.EASE_OUT_CUBIC;
+    public int ledgeDropHoldTicks;
+    public WallContact ledgeDropContact;
+    public int ledgeDropMissTicks;
+    public boolean ledgeDropPlayedForHold;
+    public boolean ledgeHangIdle;
+    public boolean restoredGravity;
 
     public ClimbMode mode() {
         return mode;
@@ -57,7 +56,7 @@ public final class ClimbSession {
         return mode == ClimbMode.WALL || mode == ClimbMode.ACTION;
     }
 
-    void beginWall(ClimbState nextState) {
+    public void beginWall(ClimbState nextState) {
         mode = ClimbMode.WALL;
         state = nextState == null ? ClimbState.WALL_IDLE : nextState;
         stateTicks = 0;
@@ -65,26 +64,23 @@ public final class ClimbSession {
         action.clear();
     }
 
-    void beginAction(ClimbActionType type, int tick) {
+    public void beginAction(ClimbActionType type, int tick) {
         mode = ClimbMode.ACTION;
         action.set(type, tick, wallNormal, anchorPos);
         stateTicks = 0;
         lostWallTicks = 0;
-        eventStepAction = ClimbActionType.NONE;
-        nextEventStepTick = 0;
-        eventSmoothDelta = Vec3.ZERO;
-        eventSmoothTicksRemaining = 0;
-        eventMoveWindowActive = false;
-        eventMoveWindowAction = ClimbActionType.NONE;
-        eventMoveAppliedFraction = 0.0F;
-        eventMoveLastCallbackTick = 0;
+        ledgeDropHoldTicks = 0;
+        ledgeDropContact = null;
+        ledgeDropMissTicks = 0;
+        ledgeDropPlayedForHold = false;
+        ledgeHangIdle = false;
     }
 
-    void clearAction() {
+    public void clearAction() {
         action.clear();
     }
 
-    void clearInputIfExpired(int tick) {
+    public void clearInputIfExpired(int tick) {
         if (inputExpiresAtTick > 0 && tick > inputExpiresAtTick) {
             inputX = 0.0F;
             inputY = 0.0F;
@@ -92,13 +88,13 @@ public final class ClimbSession {
         }
     }
 
-    void clearInput() {
+    public void clearInput() {
         inputX = 0.0F;
         inputY = 0.0F;
         inputExpiresAtTick = 0;
     }
 
-    void resetRuntime() {
+    public void resetRuntime() {
         mode = ClimbMode.NONE;
         state = ClimbState.NONE;
         stateTicks = 0;
@@ -111,14 +107,11 @@ public final class ClimbSession {
         candidateWallNormal = Vec3.ZERO;
         candidateWallTicks = 0;
         action.clear();
-        eventStepAction = ClimbActionType.NONE;
-        nextEventStepTick = 0;
-        eventSmoothDelta = Vec3.ZERO;
-        eventSmoothTicksRemaining = 0;
-        eventMoveWindowActive = false;
-        eventMoveWindowAction = ClimbActionType.NONE;
-        eventMoveAppliedFraction = 0.0F;
-        eventMoveLastCallbackTick = 0;
+        ledgeDropHoldTicks = 0;
+        ledgeDropContact = null;
+        ledgeDropMissTicks = 0;
+        ledgeDropPlayedForHold = false;
+        ledgeHangIdle = false;
         restoredGravity = false;
     }
 }

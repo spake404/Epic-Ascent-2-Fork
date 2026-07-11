@@ -1,0 +1,204 @@
+package com.tijon.epicascent.climb2.action;
+
+import com.tijon.epicascent.climb2.*;
+import com.tijon.epicascent.climb2.movement.ClimbMovementDriver;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
+import yesman.epicfight.api.animation.types.StaticAnimation;
+import yesman.epicfight.api.asset.AssetAccessor;
+import yesman.epicfight.world.capabilities.EpicFightCapabilities;
+import yesman.epicfight.world.capabilities.entitypatch.player.ServerPlayerPatch;
+
+public final class ClimbActionRuntime {
+    private static final int ACTION_TIMEOUT_TICKS = 80;
+
+    private ClimbActionRuntime() {
+    }
+
+    public static void start(ServerPlayer player, ClimbSession session, ClimbActionType action) {
+        session.beginAction(action, player.tickCount);
+        session.clearInput();
+        lockModelYaw(player, session, action, true);
+
+        if (action == ClimbActionType.LEAP_UP) {
+            ClimbActions.LeapUp.prepareServerPlan(player, session);
+        }
+
+        if (action.movementControlMode().clearsVelocityOnStart()) {
+            ClimbMovementDriver.applyVelocity(player, Vec3.ZERO);
+        }
+
+        if (action == ClimbActionType.LEDGE_CLIMB_UP || action == ClimbActionType.LEDGE_DROP_DOWN || action.isStepMove()) {
+            player.setNoGravity(true);
+            player.fallDistance = 0.0F;
+        } else if (!action.returnsToWall()) {
+            player.setNoGravity(false);
+            ClimbMovementDriver.applyVelocity(player, Vec3.ZERO);
+        }
+
+        if (action.isStepMove()) {
+            ClimbActions.StepMove.onActionStart(player, session, action);
+        }
+
+        playAnimation(player, action);
+    }
+
+    public static void tick(ServerPlayer player, ClimbSession session) {
+        if (!session.action.isActive()) {
+            ClimbSystem.reset(player, session);
+            return;
+        }
+
+        if (session.action.type == ClimbActionType.WALL_MOUNT) {
+            if (ClimbActions.WallMount.tickAction(player, session)) {
+                return;
+            }
+        }
+        if (ClimbActions.StepMove.tickAction(player, session)) {
+            return;
+        }
+
+        ClimbActions.LeapUp.onRuntimeTick(player, session);
+
+        if (player.tickCount - session.action.startedTick > ACTION_TIMEOUT_TICKS) {
+            finish(player, session, true);
+        }
+    }
+
+    public static void onAnimationBegin(ServerPlayer player, ClimbSession session, ClimbActionType action) {
+        if (!matches(session, action)) {
+            return;
+        }
+
+        session.action.startedTick = player.tickCount;
+        lockModelYaw(player, session, action, false);
+        if (action == ClimbActionType.LEAP_UP
+            || action == ClimbActionType.WALL_MOUNT
+            || action == ClimbActionType.LEDGE_CLIMB_UP
+            || action == ClimbActionType.LEDGE_DROP_DOWN
+            || action.isStepMove()) {
+            player.setNoGravity(true);
+            player.fallDistance = 0.0F;
+        }
+
+        if (action.isStepMove()) {
+            ClimbActions.StepMove.onAnimationBegin(player, session, action);
+        }
+
+        ClimbActions.LeapUp.onAnimationBegin(player, session, action);
+    }
+
+    public static void onAnimationTick(ServerPlayer player, ClimbSession session, ClimbActionType action, float prevElapsed, float elapsed) {
+        if (!matches(session, action)) {
+            return;
+        }
+
+        if (action == ClimbActionType.LEAP_UP
+            && session.action.leapToLedge
+            && elapsed >= session.action.leapToLedgeTime) {
+            if (ClimbActions.LeapUp.prepareLedgeTransition(player, session)) {
+                start(player, session, ClimbActionType.LEDGE_CLIMB_UP);
+            } else {
+                session.action.leapToLedge = false;
+            }
+            return;
+        }
+
+        if (shouldLockModelYaw(action)) {
+            lockModelYaw(player, session, action, false);
+            return;
+        }
+
+        if (action == ClimbActionType.LEDGE_CLIMB_UP) {
+            return;
+        }
+
+    }
+
+    public static boolean onAnimationEnd(ServerPlayer player, ClimbSession session, ClimbActionType action) {
+        if (!matches(session, action)) {
+            return false;
+        }
+
+        finish(player, session, false);
+        return true;
+    }
+
+    public static void finish(ServerPlayer player, ClimbSession session, boolean timeout) {
+        ClimbActionType action = session.action.type;
+        session.clearAction();
+
+        if (action == ClimbActionType.LEDGE_DROP_DOWN && !timeout) {
+            ClimbActions.LedgeDrop.finish(player, session, ClimbState.WALL_IDLE);
+            return;
+        }
+
+        if (action.returnsToWall() && !timeout) {
+            session.beginWall(ClimbState.WALL_IDLE);
+            player.setNoGravity(true);
+            player.fallDistance = 0.0F;
+            return;
+        }
+
+        ClimbSystem.reset(player, session);
+    }
+
+    public static void releaseModelYaw(ServerPlayer player) {
+        ServerPlayerPatch patch = EpicFightCapabilities.getServerPlayerPatch(player);
+        if (patch != null) {
+            patch.disableModelYRot(true);
+        }
+    }
+
+    public static void onWallFacingTick(ServerPlayer player, Vec3 wallNormal) {
+        setModelYaw(player, wallNormal, false);
+    }
+
+    public static void setWallFacing(ServerPlayer player, Vec3 wallNormal, boolean sendPacket) {
+        setModelYaw(player, wallNormal, sendPacket);
+    }
+
+    private static boolean matches(ClimbSession session, ClimbActionType action) {
+        return session.isActionMode() && session.action.type == action;
+    }
+
+    private static void lockModelYaw(ServerPlayer player, ClimbSession session, ClimbActionType action, boolean sendPacket) {
+        if (!shouldLockModelYaw(action) || session.wallNormal.lengthSqr() < 1.0E-6D) {
+            return;
+        }
+
+        setModelYaw(player, session.wallNormal, sendPacket);
+    }
+
+    private static void setModelYaw(ServerPlayer player, Vec3 wallNormal, boolean sendPacket) {
+        if (wallNormal == null || wallNormal.lengthSqr() < 1.0E-6D) {
+            return;
+        }
+
+        ServerPlayerPatch patch = EpicFightCapabilities.getServerPlayerPatch(player);
+        if (patch != null) {
+            patch.setModelYRot(ClimbOrientation.modelYawFacingWall(wallNormal), sendPacket);
+        }
+    }
+
+    private static boolean shouldLockModelYaw(ClimbActionType action) {
+        return action == ClimbActionType.WALL_MOUNT
+            || action == ClimbActionType.WALL_DISMOUNT
+            || action == ClimbActionType.LEDGE_DROP_DOWN;
+    }
+
+    private static void playAnimation(ServerPlayer player, ClimbActionType action) {
+        AssetAccessor<? extends StaticAnimation> animation = action.animation();
+        if (animation == null) {
+            return;
+        }
+
+        ServerPlayerPatch patch = EpicFightCapabilities.getServerPlayerPatch(player);
+        if (patch == null) {
+            return;
+        }
+
+        patch.playAnimationSynchronized(animation, 0.0F);
+    }
+
+}

@@ -1,9 +1,10 @@
 package com.tijon.epicascent.client;
 
+import com.tijon.epicascent.climb2.ClimbDebug;
 import com.tijon.epicascent.climb2.ClimbOrientation;
 import com.tijon.epicascent.climb2.ClimbMode;
-import com.tijon.epicascent.climb2.ClimbMovementMode;
 import com.tijon.epicascent.climb2.ClimbState;
+import com.tijon.epicascent.climb2.action.ClimbActionType;
 import com.tijon.epicascent.skill.EpicAscentSkillDataKeys;
 import com.tijon.epicascent.skill.EpicAscentSkills;
 import net.minecraft.client.Minecraft;
@@ -18,10 +19,14 @@ public final class ClientClimbStateTracker {
     private static boolean dismounting;
     private static boolean modelYawLocked;
     private static boolean stepMovement;
-    private static ClimbMovementMode movementMode = ClimbMovementMode.CONTINUOUS;
+    private static boolean ledgeHangIdle;
     private static ClimbState state = ClimbState.NONE;
+    private static ClimbActionType action = ClimbActionType.NONE;
     private static Vec3 wallNormal = Vec3.ZERO;
     private static Vec3 anchorPos = Vec3.ZERO;
+    private static ClimbMode lastLoggedMode = ClimbMode.NONE;
+    private static ClimbState lastLoggedState = ClimbState.NONE;
+    private static boolean lastLoggedLedgeHangIdle;
 
     private ClientClimbStateTracker() {
     }
@@ -45,23 +50,52 @@ public final class ClientClimbStateTracker {
             return;
         }
 
-        mode = modeFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_MODE.get()));
-        state = stateFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_STATE.get()));
+        ClimbMode newMode = modeFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_MODE.get()));
+        ClimbState newState = stateFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_STATE.get()));
+        ClimbActionType newAction = actionFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_ACTION.get()));
         stepMovement = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_STEP_MOVEMENT.get());
-        movementMode = movementModeFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_MOVEMENT_MODE.get()));
+        boolean newLedgeHangIdle = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.LEDGE_HANG_IDLE.get());
+        mode = newMode;
+        state = newState;
+        action = newAction;
+        ledgeHangIdle = newLedgeHangIdle;
         dismounting = state == ClimbState.DETACH;
         wallNormal = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get());
         anchorPos = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_ANCHOR_POS.get());
+        logStateChange("refresh");
     }
 
     private static void clear() {
         mode = ClimbMode.NONE;
         dismounting = false;
         stepMovement = false;
-        movementMode = ClimbMovementMode.CONTINUOUS;
+        ledgeHangIdle = false;
         state = ClimbState.NONE;
+        action = ClimbActionType.NONE;
         wallNormal = Vec3.ZERO;
         anchorPos = Vec3.ZERO;
+        logStateChange("clear");
+    }
+
+    private static void logStateChange(String source) {
+        if (mode == lastLoggedMode && state == lastLoggedState && ledgeHangIdle == lastLoggedLedgeHangIdle) {
+            return;
+        }
+
+        Minecraft mc = Minecraft.getInstance();
+        ClimbDebug.logLedgeDropClientStateChange(
+            source,
+            mc.player == null ? -1 : mc.player.tickCount,
+            mc.player == null ? Vec3.ZERO : mc.player.position(),
+            mode,
+            state,
+            ledgeHangIdle,
+            wallNormal,
+            anchorPos
+        );
+        lastLoggedMode = mode;
+        lastLoggedState = state;
+        lastLoggedLedgeHangIdle = ledgeHangIdle;
     }
 
     private static ClimbMode modeFromId(int id) {
@@ -74,9 +108,9 @@ public final class ClientClimbStateTracker {
         return id >= 0 && id < values.length ? values[id] : ClimbState.NONE;
     }
 
-    private static ClimbMovementMode movementModeFromId(int id) {
-        ClimbMovementMode[] values = ClimbMovementMode.values();
-        return id >= 0 && id < values.length ? values[id] : ClimbMovementMode.CONTINUOUS;
+    private static ClimbActionType actionFromId(int id) {
+        ClimbActionType[] values = ClimbActionType.values();
+        return id >= 0 && id < values.length ? values[id] : ClimbActionType.NONE;
     }
 
     public static void tickLocalFacing() {
@@ -90,7 +124,7 @@ public final class ClientClimbStateTracker {
             return;
         }
 
-        if (mode != ClimbMode.WALL || wallNormal.lengthSqr() < 1.0E-6D) {
+        if (mode == ClimbMode.NONE || wallNormal.lengthSqr() < 1.0E-6D) {
             if (modelYawLocked) {
                 patch.disableModelYRot(false);
                 modelYawLocked = false;
@@ -122,8 +156,8 @@ public final class ClientClimbStateTracker {
         return stepMovement;
     }
 
-    public static ClimbMovementMode movementMode() {
-        return movementMode;
+    public static boolean isLedgeHangIdle() {
+        return ledgeHangIdle;
     }
 
     public static boolean isDismounting() {
@@ -144,5 +178,9 @@ public final class ClientClimbStateTracker {
 
     public static ClimbState state() {
         return state;
+    }
+
+    public static ClimbActionType action() {
+        return action;
     }
 }

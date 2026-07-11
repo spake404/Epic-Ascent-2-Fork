@@ -31,8 +31,8 @@ minecraft {
         configureEach {
             workingDirectory project.file('run')
             property 'forge.logging.markers', 'REGISTRIES'
-            property 'forge.logging.console.level', 'debug'
-            property 'epicascent.climb.debug', 'true'
+            property 'forge.logging.console.level', 'info'
+            property 'epicascent.climb.debug', 'false'
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
             args '-mixin.config=mixins.epicfight.json'
@@ -88,6 +88,8 @@ dependencies {
     def efRepoDir = file(epicfight_repo_dir)
     def efApiFromRepo = new File(efRepoDir, "build/libs/epic-fight-${epicfight_repo_version}-mc${minecraft_version}-forge-api.jar")
     def efRuntimeFromRepo = new File(efRepoDir, "build/libs/epic-fight-${epicfight_repo_version}-mc${minecraft_version}-forge.jar")
+    implementation fg.deobf("curse.maven:official-epic-fight-x-parcool-1259252:6870242")
+    implementation fg.deobf("curse.maven:parcool-482378:7760589")
 
     if (efApiFromRepo.exists()) {
         compileOnly name: "epic-fight-${epicfight_repo_version}-mc${minecraft_version}-forge-api", ext: 'jar'

@@ -1,9 +1,10 @@
-package com.tijon.epicascent.compat;
+package com.tijon.epicascent.animation;
 
 import yesman.epicfight.api.animation.LivingMotion;
 
 public enum EpicAscentLivingMotions implements LivingMotion {
     CLIMB_IDLE,
+    LEDGE_HANG_IDLE,
     CLIMB_UP,
     CLIMB_DOWN,
     CLIMB_LEFT,

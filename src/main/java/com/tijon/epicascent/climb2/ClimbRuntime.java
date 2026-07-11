@@ -1,6 +1,6 @@
 package com.tijon.epicascent.climb2;
 
-import com.tijon.epicascent.compat.EpicFightCompat;
+import com.tijon.epicascent.climb2.action.ClimbActionType;
 import com.tijon.epicascent.skill.EpicAscentSkillDataKeys;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
@@ -13,14 +13,14 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class ClimbRuntime {
     private static final Map<UUID, ClimbSession> SESSIONS = new ConcurrentHashMap<>();
+    private static final Map<UUID, SyncDebugState> LAST_SYNC_DEBUG = new ConcurrentHashMap<>();
     private static final int INPUT_TTL_TICKS = 8;
-    private static final double INPUT_DEADZONE = 0.15D;
 
     private ClimbRuntime() {
     }
 
     public static void tickFromSkill(SkillContainer container) {
-        if (container == null || container.getExecutor().isLogicalClient() || !EpicFightCompat.isEpicFightLoaded()) {
+        if (container == null || container.getExecutor().isLogicalClient()) {
             return;
         }
 
@@ -46,7 +46,7 @@ public final class ClimbRuntime {
         syncAll(container, session);
     }
 
-    static ClimbSession session(ServerPlayer player) {
+    public static ClimbSession session(ServerPlayer player) {
         return SESSIONS.computeIfAbsent(player.getUUID(), id -> new ClimbSession());
     }
 
@@ -54,15 +54,57 @@ public final class ClimbRuntime {
         boolean hasWallData = session.mode == ClimbMode.WALL || session.mode == ClimbMode.ACTION;
         ClimbMode modeValue = session.mode == null ? ClimbMode.NONE : session.mode;
         ClimbState stateValue = session.state == null ? ClimbState.NONE : session.state;
-        ClimbAnimationKey animation = animationForStamina(session);
         container.getDataManager().setDataSync(EpicAscentSkillDataKeys.WALL_CLIMBING.get(), modeValue != ClimbMode.NONE);
         container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_MODE.get(), modeValue.ordinal());
         container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_STATE.get(), stateValue.ordinal());
-        container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_ANIMATION.get(), animation == null ? 0 : animation.ordinal());
+        container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_ACTION.get(), session.action.type.ordinal());
         container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_STEP_MOVEMENT.get(), false);
-        container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_MOVEMENT_MODE.get(), session.movementMode.ordinal());
+        container.getDataManager().setDataSync(EpicAscentSkillDataKeys.LEDGE_HANG_IDLE.get(), session.ledgeHangIdle);
         container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get(), hasWallData ? session.wallNormal : Vec3.ZERO);
         container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_ANCHOR_POS.get(), hasWallData ? session.anchorPos : Vec3.ZERO);
+        logLedgeDropSync(container, session, modeValue, stateValue);
+    }
+
+    private static void logLedgeDropSync(
+        SkillContainer container,
+        ClimbSession session,
+        ClimbMode modeValue,
+        ClimbState stateValue
+    ) {
+        ServerPlayer player = container.getServerExecutor().getOriginal();
+        if (player == null) {
+            return;
+        }
+
+        SyncDebugState previous = LAST_SYNC_DEBUG.get(player.getUUID());
+        boolean interesting = session.ledgeHangIdle
+            || session.action.type == ClimbActionType.LEDGE_DROP_DOWN
+            || modeValue == ClimbMode.ACTION
+            || (previous != null && previous.ledgeHangIdle);
+        if (!interesting) {
+            return;
+        }
+
+        if (previous != null
+            && previous.mode == modeValue
+            && previous.state == stateValue
+            && previous.action == session.action.type
+            && previous.ledgeHangIdle == session.ledgeHangIdle) {
+            return;
+        }
+
+        ClimbDebug.logLedgeDropServerSync(
+            player.getGameProfile().getName(),
+            player.tickCount,
+            player.position(),
+            modeValue,
+            stateValue,
+            session.action.type,
+            session.ledgeHangIdle,
+            session.wallNormal,
+            session.anchorPos
+        );
+        LAST_SYNC_DEBUG.put(player.getUUID(), new SyncDebugState(modeValue, stateValue, session.action.type, session.ledgeHangIdle));
     }
 
     private static void readSkillInput(SkillContainer container, ClimbSession session, int tickCount) {
@@ -73,31 +115,11 @@ public final class ClimbRuntime {
         session.inputExpiresAtTick = tickCount + INPUT_TTL_TICKS;
     }
 
-    private static ClimbAnimationKey animationForStamina(ClimbSession session) {
-        if (session.isActionMode()) {
-            return session.action.type.animationKey();
-        }
-
-        return switch (session.state) {
-            case NONE -> ClimbAnimationKey.IDLE;
-            case WALL_MOUNT -> ClimbAnimationKey.MOUNT;
-            case DETACH -> ClimbAnimationKey.DISMOUNT;
-            case WALL_IDLE, WALL_MOVE -> animationForInput(session.inputX, session.inputY);
-        };
-    }
-
-    private static ClimbAnimationKey animationForInput(float inputX, float inputY) {
-        float x = Math.abs(inputX) < INPUT_DEADZONE ? 0.0F : inputX;
-        float y = Math.abs(inputY) < INPUT_DEADZONE ? 0.0F : inputY;
-
-        if (y > 0.0F && x < 0.0F) return ClimbAnimationKey.UP_LEFT;
-        if (y > 0.0F && x > 0.0F) return ClimbAnimationKey.UP_RIGHT;
-        if (y < 0.0F && x < 0.0F) return ClimbAnimationKey.DOWN_LEFT;
-        if (y < 0.0F && x > 0.0F) return ClimbAnimationKey.DOWN_RIGHT;
-        if (y > 0.0F) return ClimbAnimationKey.UP;
-        if (y < 0.0F) return ClimbAnimationKey.DOWN;
-        if (x < 0.0F) return ClimbAnimationKey.LEFT;
-        if (x > 0.0F) return ClimbAnimationKey.RIGHT;
-        return ClimbAnimationKey.IDLE;
+    private record SyncDebugState(
+        ClimbMode mode,
+        ClimbState state,
+        ClimbActionType action,
+        boolean ledgeHangIdle
+    ) {
     }
 }

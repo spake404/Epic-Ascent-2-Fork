@@ -1,4 +1,4 @@
-package com.tijon.epicascent.climb2;
+package com.tijon.epicascent.climb2.movement;
 
 public enum LeapCurveMode {
     EASE_OUT_CUBIC,

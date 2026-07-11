@@ -1,7 +1,6 @@
 package com.tijon.epicascent;
 
 import com.mojang.logging.LogUtils;
-import com.tijon.epicascent.compat.EpicFightCompat;
 import com.tijon.epicascent.skill.EpicAscentSkillDataKeys;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -16,7 +15,6 @@ public class TijonsEpicAscentMod {
     public TijonsEpicAscentMod() {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         EpicAscentSkillDataKeys.DATA_KEYS.register(modBus);
-        EpicFightCompat.init();
         LOGGER.info("Initialized {}", MOD_ID);
     }
 }

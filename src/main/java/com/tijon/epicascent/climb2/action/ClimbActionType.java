@@ -1,6 +1,6 @@
-package com.tijon.epicascent.climb2;
+package com.tijon.epicascent.climb2.action;
 
-import com.tijon.epicascent.compat.EpicAscentAnimations;
+import com.tijon.epicascent.animation.EpicAscentAnimations;
 import yesman.epicfight.api.animation.types.StaticAnimation;
 import yesman.epicfight.api.asset.AssetAccessor;
 
@@ -41,45 +41,21 @@ public enum ClimbActionType {
         };
     }
 
-    public ClimbAnimationKey animationKey() {
+    public ClimbMovementControlMode movementControlMode() {
         return switch (this) {
-            case WALL_MOUNT -> ClimbAnimationKey.MOUNT;
-            case WALL_DISMOUNT -> ClimbAnimationKey.DISMOUNT;
-            case LEAP_UP -> ClimbAnimationKey.LEAP_UP;
-            case DROP_DOWN -> ClimbAnimationKey.DROP_DOWN;
-            case LEDGE_CLIMB_UP -> ClimbAnimationKey.LEDGE_CLIMB_UP;
-            case LEDGE_DROP_DOWN -> ClimbAnimationKey.LEDGE_DROP_DOWN;
-            case STEP_UP -> ClimbAnimationKey.UP;
-            case STEP_DOWN -> ClimbAnimationKey.DOWN;
-            case STEP_LEFT -> ClimbAnimationKey.LEFT;
-            case STEP_RIGHT -> ClimbAnimationKey.RIGHT;
-            case STEP_UP_LEFT -> ClimbAnimationKey.UP_LEFT;
-            case STEP_UP_RIGHT -> ClimbAnimationKey.UP_RIGHT;
-            case STEP_DOWN_LEFT -> ClimbAnimationKey.DOWN_LEFT;
-            case STEP_DOWN_RIGHT -> ClimbAnimationKey.DOWN_RIGHT;
-            case NONE -> ClimbAnimationKey.IDLE;
-        };
-    }
-
-    public float staminaCost() {
-        return switch (this) {
-            case LEAP_UP, LEDGE_CLIMB_UP -> 2.0F;
-            case STEP_UP, STEP_UP_LEFT, STEP_UP_RIGHT -> 0.5F;
-            case STEP_DOWN, STEP_LEFT, STEP_RIGHT, STEP_DOWN_LEFT, STEP_DOWN_RIGHT -> 0.2F;
-            default -> 0.0F;
-        };
-    }
-
-    public boolean takesOverVelocity() {
-        return switch (this) {
-            case LEDGE_CLIMB_UP, LEDGE_DROP_DOWN -> true;
-            default -> false;
+            case WALL_MOUNT -> ClimbMovementControlMode.TARGET_CORRECTION;
+            case LEAP_UP, LEDGE_CLIMB_UP, LEDGE_DROP_DOWN -> ClimbMovementControlMode.ROOT_MOTION;
+            case STEP_UP, STEP_DOWN, STEP_LEFT, STEP_RIGHT,
+                STEP_UP_LEFT, STEP_UP_RIGHT, STEP_DOWN_LEFT, STEP_DOWN_RIGHT ->
+                ClimbMovementControlMode.DISCRETE_STEP;
+            case WALL_DISMOUNT, DROP_DOWN -> ClimbMovementControlMode.CLEAR;
+            case NONE -> ClimbMovementControlMode.PRESERVE;
         };
     }
 
     public boolean returnsToWall() {
         return switch (this) {
-            case WALL_MOUNT, LEAP_UP, STEP_UP, STEP_DOWN, STEP_LEFT, STEP_RIGHT,
+            case WALL_MOUNT, LEAP_UP, LEDGE_DROP_DOWN, STEP_UP, STEP_DOWN, STEP_LEFT, STEP_RIGHT,
                 STEP_UP_LEFT, STEP_UP_RIGHT, STEP_DOWN_LEFT, STEP_DOWN_RIGHT -> true;
             default -> false;
         };

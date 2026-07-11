@@ -1,13 +1,17 @@
 package com.tijon.epicascent.client;
 
-import com.tijon.epicascent.climb2.ClimbMovementProfile;
+import com.tijon.epicascent.climb2.movement.ClimbMovementProfile;
 import com.tijon.epicascent.climb2.ClimbOrientation;
+import com.tijon.epicascent.climb2.action.ClimbActionType;
+import com.tijon.epicascent.climb2.action.ClimbMovementControlMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.Input;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 public final class ClientClimbPrediction {
+    private static ClimbActionType lastControlledAction = ClimbActionType.NONE;
+
     private ClientClimbPrediction() {
     }
 
@@ -31,6 +35,39 @@ public final class ClientClimbPrediction {
         if (mc.player.getAbilities().flying) {
             mc.player.getAbilities().flying = false;
             mc.player.onUpdateAbilities();
+        }
+    }
+
+    public static void applyActionMovementControl(ClimbActionType action) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            return;
+        }
+
+        ClimbActionType currentAction = action == null ? ClimbActionType.NONE : action;
+        boolean actionChanged = currentAction != lastControlledAction;
+        lastControlledAction = currentAction;
+        if (currentAction == ClimbActionType.NONE) {
+            return;
+        }
+
+        ClimbMovementControlMode mode = currentAction.movementControlMode();
+        if (mode == ClimbMovementControlMode.TARGET_CORRECTION) {
+            Vec3 anchor = ClientClimbStateTracker.anchorPos();
+            if (anchor.lengthSqr() < 1.0E-6D) {
+                mc.player.setDeltaMovement(Vec3.ZERO);
+                return;
+            }
+
+            Vec3 delta = anchor.subtract(mc.player.position());
+            double limit = ClimbMovementProfile.MOUNT_CORRECTION_LIMIT;
+            mc.player.setDeltaMovement(new Vec3(
+                Mth.clamp(delta.x, -limit, limit),
+                Mth.clamp(delta.y, -limit, limit),
+                Mth.clamp(delta.z, -limit, limit)
+            ));
+        } else if (mode == ClimbMovementControlMode.DISCRETE_STEP || (mode == ClimbMovementControlMode.CLEAR && actionChanged)) {
+            mc.player.setDeltaMovement(Vec3.ZERO);
         }
     }
 

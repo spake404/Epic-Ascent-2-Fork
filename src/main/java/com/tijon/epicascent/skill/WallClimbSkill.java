@@ -1,10 +1,12 @@
 package com.tijon.epicascent.skill;
 
 import com.tijon.epicascent.TijonsEpicAscentMod;
-import com.tijon.epicascent.climb2.ClimbActionType;
+import com.tijon.epicascent.climb2.ClimbMode;
+import com.tijon.epicascent.climb2.action.ClimbActionType;
+import com.tijon.epicascent.climb2.action.ClimbActions;
 import com.tijon.epicascent.climb2.ClimbRuntime;
 import com.tijon.epicascent.climb2.ClimbSkillAction;
-import com.tijon.epicascent.climb2.ClimbStaminaRuntime;
+import com.tijon.epicascent.climb2.ClimbState;
 import com.tijon.epicascent.climb2.ClimbSystem;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -20,6 +22,8 @@ import java.util.UUID;
 
 public class WallClimbSkill extends Skill {
     public static final UUID EVENT_UUID = UUID.fromString("45a5fb64-5b0f-4338-a9a5-e14110c7d8f2");
+    private static final int NO_STAMINA_ACTION = -1;
+    private static final double INPUT_DEADZONE = 0.15D;
 
     public WallClimbSkill(SkillBuilder<? extends Skill> builder) {
         super(builder);
@@ -32,11 +36,11 @@ public class WallClimbSkill extends Skill {
         registerDataIfMissing(container, EpicAscentSkillDataKeys.WALL_CLIMBING.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_MODE.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_STATE.get());
+        registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_ACTION.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_INPUT_X.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_INPUT_Y.get());
-        registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_ANIMATION.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_STEP_MOVEMENT.get());
-        registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_MOVEMENT_MODE.get());
+        registerDataIfMissing(container, EpicAscentSkillDataKeys.LEDGE_HANG_IDLE.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_ANCHOR_POS.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.LAST_STAMINA_ACTION.get());
@@ -63,7 +67,7 @@ public class WallClimbSkill extends Skill {
         }
 
         ClimbRuntime.tickFromSkill(container);
-        ClimbStaminaRuntime.tick(container, this);
+        tickStamina(container, this);
     }
 
     @Override
@@ -83,14 +87,6 @@ public class WallClimbSkill extends Skill {
                 ClimbSystem.requestDrop(player, inputY, shiftDown);
             }
             case TOGGLE_LEAP_CURVE -> ClimbSystem.toggleLeapCurve(player);
-            case TOGGLE_MOVEMENT_MODE -> ClimbSystem.toggleMovementMode(player);
-            case EVENT_WINDOW_MOVE -> {
-                if (args.readableBytes() <= 0) {
-                    return;
-                }
-                ClimbActionType moveAction = args.readEnum(ClimbActionType.class);
-                ClimbSystem.onEventContinuousAnimationTrigger(player, moveAction);
-            }
         }
     }
 
@@ -107,6 +103,54 @@ public class WallClimbSkill extends Skill {
     private static void registerDataIfMissing(SkillContainer container, SkillDataKey<?> key) {
         if (!container.getDataManager().hasData(key)) {
             container.getDataManager().registerData(key);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static boolean consumeActionStamina(SkillContainer container, ClimbActionType action) {
+        float cost = ClimbActions.staminaCost(action);
+        if (action == ClimbActionType.LEDGE_CLIMB_UP) {
+            container.getExecutor().consumeForSkill(EpicAscentSkills.WALL_CLIMB, Skill.Resource.STAMINA, cost);
+            return true;
+        }
+        return cost <= 0.0F
+            || container.getExecutor().consumeForSkill(EpicAscentSkills.WALL_CLIMB, Skill.Resource.STAMINA, cost);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void tickStamina(SkillContainer container, Skill skill) {
+        boolean climbing = container.getDataManager().getDataValue((SkillDataKey<Boolean>) EpicAscentSkillDataKeys.WALL_CLIMBING.get());
+        if (!climbing) {
+            resetOneShotCharge(container);
+            return;
+        }
+
+        if (isWallMoving(container)) {
+            resetOneShotCharge(container);
+            container.getExecutor().consumeForSkill(skill, Skill.Resource.STAMINA, ClimbActions.WallMove.staminaCostPerTick());
+            return;
+        }
+
+        resetOneShotCharge(container);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean isWallMoving(SkillContainer container) {
+        int modeId = container.getDataManager().getDataValue((SkillDataKey<Integer>) EpicAscentSkillDataKeys.CLIMB_MODE.get());
+        int stateId = container.getDataManager().getDataValue((SkillDataKey<Integer>) EpicAscentSkillDataKeys.CLIMB_STATE.get());
+        float inputX = container.getDataManager().getDataValue((SkillDataKey<Float>) EpicAscentSkillDataKeys.CLIMB_INPUT_X.get());
+        float inputY = container.getDataManager().getDataValue((SkillDataKey<Float>) EpicAscentSkillDataKeys.CLIMB_INPUT_Y.get());
+        return modeId == ClimbMode.WALL.ordinal()
+            && stateId == ClimbState.WALL_MOVE.ordinal()
+            && (Math.abs(inputX) >= INPUT_DEADZONE || Math.abs(inputY) >= INPUT_DEADZONE);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void resetOneShotCharge(SkillContainer container) {
+        SkillDataKey<Integer> lastActionKey = (SkillDataKey<Integer>) EpicAscentSkillDataKeys.LAST_STAMINA_ACTION.get();
+        int lastActionId = container.getDataManager().getDataValue(lastActionKey);
+        if (lastActionId != NO_STAMINA_ACTION) {
+            container.getDataManager().setDataSync(lastActionKey, NO_STAMINA_ACTION);
         }
     }
 

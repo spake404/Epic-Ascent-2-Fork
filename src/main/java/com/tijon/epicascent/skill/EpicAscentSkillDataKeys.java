@@ -29,6 +29,11 @@ public final class EpicAscentSkillDataKeys {
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.INTEGER, 0, false, WallClimbSkill.class)
     );
 
+    public static final RegistryObject<SkillDataKey<Integer>> CLIMB_ACTION = DATA_KEYS.register(
+        "climb_action",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.INTEGER, 0, false, WallClimbSkill.class)
+    );
+
     public static final RegistryObject<SkillDataKey<Float>> CLIMB_INPUT_X = DATA_KEYS.register(
         "climb_input_x",
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.FLOAT, 0.0F, false, WallClimbSkill.class)
@@ -39,19 +44,14 @@ public final class EpicAscentSkillDataKeys {
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.FLOAT, 0.0F, false, WallClimbSkill.class)
     );
 
-    public static final RegistryObject<SkillDataKey<Integer>> CLIMB_ANIMATION = DATA_KEYS.register(
-        "climb_animation",
-        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.INTEGER, 0, false, WallClimbSkill.class)
-    );
-
     public static final RegistryObject<SkillDataKey<Boolean>> CLIMB_STEP_MOVEMENT = DATA_KEYS.register(
         "climb_step_movement",
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.BOOLEAN, false, false, WallClimbSkill.class)
     );
 
-    public static final RegistryObject<SkillDataKey<Integer>> CLIMB_MOVEMENT_MODE = DATA_KEYS.register(
-        "climb_movement_mode",
-        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.INTEGER, 0, false, WallClimbSkill.class)
+    public static final RegistryObject<SkillDataKey<Boolean>> LEDGE_HANG_IDLE = DATA_KEYS.register(
+        "ledge_hang_idle",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.BOOLEAN, false, false, WallClimbSkill.class)
     );
 
     public static final RegistryObject<SkillDataKey<Vec3>> CLIMB_WALL_NORMAL = DATA_KEYS.register(

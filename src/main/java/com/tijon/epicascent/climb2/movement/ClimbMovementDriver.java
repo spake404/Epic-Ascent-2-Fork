@@ -1,5 +1,7 @@
-package com.tijon.epicascent.climb2;
+package com.tijon.epicascent.climb2.movement;
 
+import com.tijon.epicascent.climb2.*;
+import com.tijon.epicascent.climb2.action.ClimbActionType;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.MoverType;
@@ -52,103 +54,6 @@ public final class ClimbMovementDriver {
         return true;
     }
 
-    public static boolean beginSmoothStepMove(ServerPlayer player, ClimbSession session, ClimbActionType action) {
-        StepMovePlan plan = planStepMove(player, session, action);
-        if (plan == null) {
-            return false;
-        }
-
-        session.wallNormal = plan.targetContact().wallNormal();
-        session.anchorPos = plan.targetContact().anchorPos();
-        session.eventSmoothDelta = plan.delta();
-        session.eventSmoothTicksRemaining = Math.max(1, ClimbMovementProfile.EVENT_STEP_MOVE_TICKS);
-        ClimbSystem.debugStep(player, "beginSmoothStepMove action={} delta={} ticks={} targetContactNormal={} targetAnchor={}",
-            action,
-            session.eventSmoothDelta,
-            session.eventSmoothTicksRemaining,
-            plan.targetContact().wallNormal(),
-            plan.targetContact().anchorPos()
-        );
-        return true;
-    }
-
-    public static boolean tickSmoothStepMove(ServerPlayer player, ClimbSession session) {
-        if (session.eventSmoothTicksRemaining <= 0 || session.eventSmoothDelta.lengthSqr() < 1.0E-8D) {
-            session.eventSmoothDelta = Vec3.ZERO;
-            session.eventSmoothTicksRemaining = 0;
-            return false;
-        }
-
-        Vec3 frameDelta = session.eventSmoothDelta.scale(1.0D / session.eventSmoothTicksRemaining);
-        session.eventSmoothDelta = session.eventSmoothDelta.subtract(frameDelta);
-        session.eventSmoothTicksRemaining--;
-        applyStepDelta(player, session, session.eventStepAction, frameDelta, null, false, true);
-        if (session.eventSmoothTicksRemaining <= 0) {
-            session.eventSmoothDelta = Vec3.ZERO;
-        }
-        return true;
-    }
-
-    public static void cancelSmoothStepMove(ClimbSession session) {
-        session.eventSmoothDelta = Vec3.ZERO;
-        session.eventSmoothTicksRemaining = 0;
-        session.eventMoveWindowActive = false;
-        session.eventMoveWindowAction = ClimbActionType.NONE;
-        session.eventMoveAppliedFraction = 0.0F;
-        session.eventMoveLastCallbackTick = 0;
-    }
-
-    public static boolean beginEventWindowStepMove(ServerPlayer player, ClimbSession session, ClimbActionType action) {
-        StepMovePlan plan = planStepMove(player, session, action);
-        if (plan == null) {
-            return false;
-        }
-
-        session.wallNormal = plan.targetContact().wallNormal();
-        session.anchorPos = plan.targetContact().anchorPos();
-        session.eventSmoothDelta = plan.delta();
-        session.eventMoveWindowActive = true;
-        session.eventMoveWindowAction = action;
-        session.eventMoveAppliedFraction = 0.0F;
-        session.eventMoveLastCallbackTick = player.tickCount;
-        ClimbSystem.debugStep(player, "event window begin action={} delta={} targetContactNormal={} targetAnchor={}",
-            action,
-            session.eventSmoothDelta,
-            plan.targetContact().wallNormal(),
-            plan.targetContact().anchorPos()
-        );
-        return true;
-    }
-
-    public static boolean applyEventWindowStepMove(
-        ServerPlayer player,
-        ClimbSession session,
-        ClimbActionType action,
-        float targetFraction
-    ) {
-        if (!session.eventMoveWindowActive || session.eventMoveWindowAction != action) {
-            return false;
-        }
-
-        float clamped = Mth.clamp(targetFraction, 0.0F, 1.0F);
-        float frameFraction = clamped - session.eventMoveAppliedFraction;
-        if (frameFraction <= 0.0001F) {
-            return true;
-        }
-
-        Vec3 frameDelta = session.eventSmoothDelta.scale(frameFraction);
-        session.eventMoveAppliedFraction = clamped;
-        session.eventMoveLastCallbackTick = player.tickCount;
-        applyStepDelta(player, session, action, frameDelta, null, false, clamped >= 0.999F);
-        if (clamped >= 0.999F) {
-            session.eventMoveWindowActive = false;
-            session.eventMoveWindowAction = ClimbActionType.NONE;
-            session.eventMoveAppliedFraction = 0.0F;
-            session.eventSmoothDelta = Vec3.ZERO;
-        }
-        return true;
-    }
-
     private static StepMovePlan planStepMove(ServerPlayer player, ClimbSession session, ClimbActionType action) {
         if (action == null || !action.isStepMove()) {
             ClimbSystem.debugStep(player, "applyStepMove invalid action={}", action);
@@ -171,7 +76,6 @@ public final class ClimbMovementDriver {
         Vec3 step = stepVector(action.stepInputX(), action.stepInputY(), wallNormal);
         Vec3 targetPos = player.position().add(step);
         WallContact targetContact = WallContactSolver.findForNormal(player, targetPos, wallNormal);
-        boolean usedBestContact = false;
         if (targetContact == null) {
             targetContact = WallContactSolver.findBestContact(
                 player,
@@ -180,7 +84,6 @@ public final class ClimbMovementDriver {
                 (float) action.stepInputX(),
                 (float) action.stepInputY()
             );
-            usedBestContact = targetContact != null;
         }
         if (targetContact == null) {
             ClimbSystem.debugStep(player, "applyStepMove no_target_contact action={} pos={} targetPos={} step={} currentContactNormal={} currentAnchor={}",
@@ -195,16 +98,6 @@ public final class ClimbMovementDriver {
         }
 
         Vec3 correction = normalDistanceCorrection(player.position().add(step), targetContact.anchorPos(), targetContact.wallNormal());
-        ClimbSystem.debugStep(player, "applyStepMove moving action={} pos={} targetPos={} step={} correction={} targetContactNormal={} targetAnchor={} usedBestContact={}",
-            action,
-            player.position(),
-            targetPos,
-            step,
-            correction,
-            targetContact.wallNormal(),
-            targetContact.anchorPos(),
-            usedBestContact
-        );
         return new StepMovePlan(step.add(correction), targetContact);
     }
 

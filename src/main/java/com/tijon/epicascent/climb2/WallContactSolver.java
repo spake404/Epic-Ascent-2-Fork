@@ -2,8 +2,8 @@ package com.tijon.epicascent.climb2;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -23,7 +23,7 @@ public final class WallContactSolver {
     private WallContactSolver() {
     }
 
-    public static WallContact findMountContact(ServerPlayer player) {
+    public static WallContact findMountContact(Player player) {
         Vec3 viewFacing = ClimbOrientation.inputWorldVector(player.getYRot(), 0.0D, 1.0D);
         Vec3 bodyFacing = ClimbOrientation.inputWorldVector(player.yBodyRot, 0.0D, 1.0D);
 
@@ -79,7 +79,7 @@ public final class WallContactSolver {
     }
 
     public static WallContact findBestContact(
-        ServerPlayer player,
+        Player player,
         Vec3 basePos,
         Vec3 preferredNormal,
         float inputX,
@@ -107,7 +107,7 @@ public final class WallContactSolver {
         return best;
     }
 
-    public static WallContact findForNormal(ServerPlayer player, Vec3 basePos, Vec3 wallNormal) {
+    public static WallContact findForNormal(Player player, Vec3 basePos, Vec3 wallNormal) {
         Direction directionToWall = ClimbOrientation.directionToWall(wallNormal);
         if (directionToWall == null) {
             return null;
@@ -118,7 +118,7 @@ public final class WallContactSolver {
     }
 
     private static WallContact probeDirection(
-        ServerPlayer player,
+        Player player,
         Vec3 basePos,
         Direction directionToWall,
         Direction preferredDirectionToWall,
@@ -129,7 +129,7 @@ public final class WallContactSolver {
     }
 
     private static WallContact probeDirection(
-        ServerPlayer player,
+        Player player,
         Vec3 basePos,
         Direction directionToWall,
         Direction preferredDirectionToWall,
@@ -245,7 +245,7 @@ public final class WallContactSolver {
         return new SurfaceHit(anchor, wallBlock, distance);
     }
 
-    private static AABB bodyBoxAt(ServerPlayer player, Vec3 basePos) {
+    private static AABB bodyBoxAt(Player player, Vec3 basePos) {
         Vec3 delta = basePos.subtract(player.position());
         AABB moved = player.getBoundingBox().move(delta);
         return new AABB(

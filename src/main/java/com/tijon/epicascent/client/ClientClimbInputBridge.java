@@ -118,6 +118,12 @@ public final class ClientClimbInputBridge {
         return ClientClimbInputSampler.readVanillaInput();
     }
 
+    public static void syncInput(float inputX, float inputY) {
+        currentInputX = inputX;
+        currentInputY = inputY;
+        syncClientInputSkillData();
+    }
+
     private static void onMovementInput(MovementInputEvent event) {
         ensureRegistered();
 
@@ -142,8 +148,7 @@ public final class ClientClimbInputBridge {
             return;
         }
 
-        if (ClientClimbStateTracker.movementMode() == com.tijon.epicascent.climb2.ClimbMovementMode.CONTINUOUS
-            && !event.getPlayerPatch().getEntityState().inaction()) {
+        if (!event.getPlayerPatch().getEntityState().inaction()) {
             ClientClimbPrediction.applyWallMotion(currentInputX, currentInputY);
         }
         syncClientInputSkillData();
