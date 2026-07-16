@@ -2,6 +2,7 @@ package com.tijon.epicascent.climb2;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class WallContact {
@@ -10,6 +11,7 @@ public final class WallContact {
     private final Vec3 wallNormal;
     private final Vec3 anchorPos;
     private final BlockPos wallBlock;
+    private final AABB surfaceBox;
     private final double distance;
     private final double intentDot;
     private final double score;
@@ -18,6 +20,7 @@ public final class WallContact {
         Direction directionToWall,
         Vec3 anchorPos,
         BlockPos wallBlock,
+        AABB surfaceBox,
         double distance,
         double intentDot,
         double score
@@ -27,6 +30,7 @@ public final class WallContact {
         this.wallNormal = ClimbOrientation.normalFromDirection(this.normalDirection);
         this.anchorPos = anchorPos;
         this.wallBlock = wallBlock;
+        this.surfaceBox = surfaceBox;
         this.distance = distance;
         this.intentDot = intentDot;
         this.score = score;
@@ -50,6 +54,10 @@ public final class WallContact {
 
     public BlockPos wallBlock() {
         return wallBlock;
+    }
+
+    public AABB surfaceBox() {
+        return surfaceBox;
     }
 
     public double distance() {

@@ -5,7 +5,11 @@ import com.tijon.epicascent.climb2.action.ClimbActionController;
 import com.tijon.epicascent.climb2.action.ClimbActionType;
 import com.tijon.epicascent.climb2.action.ClimbActions;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import yesman.epicfight.api.animation.AnimationManager;
+import yesman.epicfight.api.animation.JointTransform;
+import yesman.epicfight.api.animation.Pose;
 import yesman.epicfight.api.animation.property.AnimationProperty;
 import yesman.epicfight.api.animation.property.AnimationProperty.ActionAnimationProperty;
 import yesman.epicfight.api.animation.types.ActionAnimation;
@@ -13,6 +17,7 @@ import yesman.epicfight.api.animation.types.EntityState;
 import yesman.epicfight.api.animation.types.StaticAnimation;
 import yesman.epicfight.api.asset.AssetAccessor;
 import yesman.epicfight.api.utils.TimePairList;
+import yesman.epicfight.api.utils.math.OpenMatrix4f;
 import yesman.epicfight.api.utils.math.Vec3f;
 import yesman.epicfight.gameasset.Armatures;
 import yesman.epicfight.model.armature.HumanoidArmature;
@@ -38,7 +43,19 @@ final class EpicAscentAnimationFactory {
     }
 
     static StaticAnimation ledgeHangIdleAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
-        StaticAnimation animation = loopAnim(accessor, 0.0F);
+        StaticAnimation animation = new RootLockedTransitionAnimation(
+            EpicAscentAnimationConfig.LEDGE_HANG_IDLE_TRANSITION,
+            accessor,
+            EPIC_ASCENT_BIPED,
+            () -> EpicAscentAnimations.LEDGE_DROP_IDLE_BRIDGE,
+            new Vec3f(
+                EpicAscentAnimationConfig.LEDGE_HANG_IDLE_ROOT_BASE_X,
+                EpicAscentAnimationConfig.LEDGE_HANG_IDLE_ROOT_BASE_Y,
+                EpicAscentAnimationConfig.LEDGE_HANG_IDLE_ROOT_BASE_Z
+            )
+        );
+        animation.newTimePair(0.0F, Float.MAX_VALUE)
+            .addState(EntityState.TURNING_LOCKED, true);
         animation.addProperty(
             AnimationProperty.StaticAnimationProperty.POSE_MODIFIER,
             (self, pose, entitypatch, time, partialTicks) ->
@@ -52,12 +69,71 @@ final class EpicAscentAnimationFactory {
     }
 
     static StaticAnimation climbLoopAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
-        StaticAnimation animation = loopAnim(accessor);
+        StaticAnimation animation = climbLookLimitedLoopAnim(accessor, 0.05F);
         animation.addProperty(
             AnimationProperty.StaticAnimationProperty.PLAY_SPEED_MODIFIER,
             (self, entitypatch, speed, prevElapsed, elapsed) -> speed * EpicAscentAnimationConfig.CLIMB_MOVE_PLAY_SPEED
         );
         return animation;
+    }
+
+    static StaticAnimation climbIdleAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        return climbLookLimitedLoopAnim(accessor, EpicAscentAnimationConfig.CLIMB_IDLE_TRANSITION);
+    }
+
+    static StaticAnimation wallTransferIdleAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        StaticAnimation animation = new RootLockedTransitionAnimation(
+            EpicAscentAnimationConfig.CLIMB_IDLE_TRANSITION,
+            accessor,
+            EPIC_ASCENT_BIPED
+        );
+        animation.newTimePair(0.0F, Float.MAX_VALUE)
+            .addState(EntityState.TURNING_LOCKED, true);
+        addClimbLookProperties(animation);
+        return animation;
+    }
+
+    private static StaticAnimation climbLookLimitedLoopAnim(
+        AnimationManager.AnimationAccessor<StaticAnimation> accessor,
+        float transitionTime
+    ) {
+        StaticAnimation animation = loopAnim(accessor, transitionTime);
+        addClimbLookProperties(animation);
+        return animation;
+    }
+
+    private static void addClimbLookProperties(StaticAnimation animation) {
+        animation.addProperty(AnimationProperty.StaticAnimationProperty.FIXED_HEAD_ROTATION, true);
+        animation.addProperty(
+            AnimationProperty.StaticAnimationProperty.POSE_MODIFIER,
+            (self, pose, entitypatch, time, partialTicks) -> applyLimitedHeadLook(pose, entitypatch, partialTicks)
+        );
+    }
+
+    private static void applyLimitedHeadLook(Pose pose, yesman.epicfight.world.capabilities.entitypatch.LivingEntityPatch<?> entitypatch, float partialTicks) {
+        if (!pose.hasTransform("Head") || !entitypatch.getArmature().hasJoint("Head")) {
+            return;
+        }
+
+        LivingEntity entity = entitypatch.getOriginal();
+        float previousYaw = Mth.wrapDegrees(entitypatch.getYRotO() - entity.yHeadRotO);
+        float currentYaw = Mth.wrapDegrees(entitypatch.getYRot() - entity.yHeadRot);
+        float yaw = Mth.clamp(
+            Mth.rotLerp(partialTicks, previousYaw, currentYaw),
+            -EpicAscentAnimationConfig.CLIMB_HEAD_YAW_LIMIT,
+            EpicAscentAnimationConfig.CLIMB_HEAD_YAW_LIMIT
+        );
+        float pitch = -Mth.lerp(partialTicks, entity.xRotO, entity.getXRot());
+
+        OpenMatrix4f inverseHeadTransform = entitypatch.getArmature()
+            .getBoundTransformFor(pose, entitypatch.getArmature().searchJointByName("Head"))
+            .removeScale()
+            .removeTranslation()
+            .invert();
+        Vec3f pitchAxis = OpenMatrix4f.transform3v(inverseHeadTransform, Vec3f.X_AXIS, null);
+        Vec3f yawAxis = OpenMatrix4f.transform3v(inverseHeadTransform, Vec3f.Y_AXIS, null);
+        OpenMatrix4f headRotation = OpenMatrix4f.createRotatorDeg(yaw, yawAxis).rotateDeg(pitch, pitchAxis);
+        pose.orElseEmpty("Head").frontResult(JointTransform.fromMatrix(headRotation), OpenMatrix4f::mul);
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -99,6 +175,13 @@ final class EpicAscentAnimationFactory {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation dropDownActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        ActionAnimation animation = new ActionAnimation(0.05F, (AnimationManager.AnimationAccessor) accessor, EPIC_ASCENT_BIPED);
+        ClimbActions.DropDown.configureAnimation(animation);
+        return ClimbActionController.attach(animation, ClimbActionType.DROP_DOWN);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
     static ActionAnimation rootMotionActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor, ClimbActionType action) {
         ActionAnimation animation = new ActionAnimation(0.05F, (AnimationManager.AnimationAccessor) accessor, EPIC_ASCENT_BIPED);
         animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
@@ -110,9 +193,134 @@ final class EpicAscentAnimationFactory {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation ledgeClimbUpActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        ActionAnimation animation = new ActionAnimation(0.05F, (AnimationManager.AnimationAccessor) accessor, EPIC_ASCENT_BIPED);
+        ClimbActions.LedgeClimbUp.configureAnimation(animation);
+        return ClimbActionController.attach(animation, ClimbActionType.LEDGE_CLIMB_UP);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation wallTransferActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        ActionAnimation animation = new IdleRootAlignedActionAnimation(
+            0.05F,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED,
+            () -> EpicAscentAnimations.CLIMB_IDLE_REVERSE,
+            90.0F,
+            EpicAscentAnimationConfig.WALL_TRANSFER_MOVE_START,
+            EpicAscentAnimationConfig.WALL_TRANSFER_MOVE_END
+        );
+        ClimbActions.WallTransferLeft.configureAnimation(animation);
+        animation.newTimePair(0.0F, Float.MAX_VALUE)
+            .addState(EntityState.TURNING_LOCKED, true);
+        return ClimbActionController.attach(animation, ClimbActionType.WALL_TRANSFER_LEFT);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation wallTransferRightActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        ActionAnimation animation = new IdleRootAlignedActionAnimation(
+            0.05F,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED,
+            () -> EpicAscentAnimations.CLIMB_IDLE,
+            -90.0F,
+            EpicAscentAnimationConfig.WALL_TRANSFER_MOVE_START,
+            EpicAscentAnimationConfig.WALL_TRANSFER_MOVE_END
+        );
+        ClimbActions.WallTransferRight.configureAnimation(animation);
+        animation.newTimePair(0.0F, Float.MAX_VALUE)
+            .addState(EntityState.TURNING_LOCKED, true);
+        return ClimbActionController.attach(animation, ClimbActionType.WALL_TRANSFER_RIGHT);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation wallTransferIdleBridgeAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        WallTransferIdleBridgeAnimation animation = new WallTransferIdleBridgeAnimation(
+            EpicAscentAnimationConfig.WALL_TRANSFER_IDLE_BRIDGE_DURATION,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED
+        );
+        animation.setResourceLocation(TijonsEpicAscentMod.MOD_ID, "biped/climb/idle_reverse");
+        animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
+        animation.addProperty(ActionAnimationProperty.REMOVE_DELTA_MOVEMENT, true);
+        animation.addProperty(ActionAnimationProperty.MOVE_ON_LINK, false);
+        animation.addProperty(
+            ActionAnimationProperty.COORD_GET,
+            (self, entitypatch, coord, prevElapsed, elapsed) -> new Vec3f()
+        );
+        animation.newTimePair(0.0F, Float.MAX_VALUE)
+            .addState(EntityState.TURNING_LOCKED, true);
+        addClimbLookProperties(animation);
+        return ClimbActionController.attach(animation, ClimbActionType.WALL_TRANSFER_IDLE_BRIDGE);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation wallTransferRightIdleBridgeAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        WallTransferIdleBridgeAnimation animation = new WallTransferIdleBridgeAnimation(
+            EpicAscentAnimationConfig.WALL_TRANSFER_IDLE_BRIDGE_DURATION,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED
+        );
+        animation.setResourceLocation(TijonsEpicAscentMod.MOD_ID, "biped/climb/idle");
+        animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
+        animation.addProperty(ActionAnimationProperty.REMOVE_DELTA_MOVEMENT, true);
+        animation.addProperty(ActionAnimationProperty.MOVE_ON_LINK, false);
+        animation.addProperty(
+            ActionAnimationProperty.COORD_GET,
+            (self, entitypatch, coord, prevElapsed, elapsed) -> new Vec3f()
+        );
+        animation.newTimePair(0.0F, Float.MAX_VALUE)
+            .addState(EntityState.TURNING_LOCKED, true);
+        addClimbLookProperties(animation);
+        return ClimbActionController.attach(animation, ClimbActionType.WALL_TRANSFER_RIGHT_IDLE_BRIDGE);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
     static ActionAnimation ledgeDropDownActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
-        ActionAnimation animation = rootMotionActionAnim(accessor, ClimbActionType.LEDGE_DROP_DOWN);
+        ActionAnimation animation = new IdleRootAlignedActionAnimation(
+            0.05F,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED,
+            new Vec3f(
+                EpicAscentAnimationConfig.LEDGE_HANG_IDLE_ROOT_BASE_X,
+                EpicAscentAnimationConfig.LEDGE_HANG_IDLE_ROOT_BASE_Y,
+                EpicAscentAnimationConfig.LEDGE_HANG_IDLE_ROOT_BASE_Z
+            ),
+            0.0F,
+            EpicAscentAnimationConfig.LEDGE_DROP_IDLE_ALIGN_START,
+            EpicAscentAnimationConfig.LEDGE_DROP_IDLE_ALIGN_END
+        );
+        animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
+        animation.addProperty(ActionAnimationProperty.REMOVE_DELTA_MOVEMENT, true);
+        animation.addProperty(ActionAnimationProperty.MOVE_VERTICAL, true);
+        animation.addProperty(
+            ActionAnimationProperty.MOVE_TIME,
+            TimePairList.create(0.0F, EpicAscentAnimationConfig.LEDGE_DROP_CONTACT_TIME)
+        );
+        animation.addProperty(ActionAnimationProperty.NO_GRAVITY_TIME, TimePairList.create(0.0F, 10.0F));
+        animation = ClimbActionController.attach(animation, ClimbActionType.LEDGE_DROP_DOWN);
         return ClimbActions.LedgeDrop.configureAnimation(animation);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation ledgeDropIdleBridgeAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        LedgeDropIdleBridgeAnimation animation = new LedgeDropIdleBridgeAnimation(
+            EpicAscentAnimationConfig.LEDGE_DROP_IDLE_BRIDGE_DURATION,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED
+        );
+        animation.setResourceLocation(TijonsEpicAscentMod.MOD_ID, "biped/climb/ledge_hang_idle");
+        animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
+        animation.addProperty(ActionAnimationProperty.REMOVE_DELTA_MOVEMENT, true);
+        animation.addProperty(ActionAnimationProperty.MOVE_ON_LINK, false);
+        animation.addProperty(
+            ActionAnimationProperty.COORD_GET,
+            (self, entitypatch, coord, prevElapsed, elapsed) -> new Vec3f()
+        );
+        animation.newTimePair(0.0F, Float.MAX_VALUE)
+            .addState(EntityState.TURNING_LOCKED, true);
+        addClimbLookProperties(animation);
+        return ClimbActionController.attach(animation, ClimbActionType.LEDGE_DROP_IDLE_BRIDGE);
     }
 
     private static void addControlledActionProperties(ActionAnimation animation) {

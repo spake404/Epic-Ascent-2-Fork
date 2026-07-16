@@ -24,14 +24,25 @@ public final class WallContactSolver {
     }
 
     public static WallContact findMountContact(Player player) {
+        Vec3 playerPos = player.position();
         Vec3 viewFacing = ClimbOrientation.inputWorldVector(player.getYRot(), 0.0D, 1.0D);
         Vec3 bodyFacing = ClimbOrientation.inputWorldVector(player.yBodyRot, 0.0D, 1.0D);
+        boolean hasViewFacing = viewFacing.lengthSqr() >= 1.0E-6D;
+        boolean hasBodyFacing = bodyFacing.lengthSqr() >= 1.0E-6D;
 
         WallContact best = null;
         for (Direction directionToWall : Direction.Plane.HORIZONTAL) {
+            Vec3 directionVector = ClimbOrientation.directionVector(directionToWall);
+            double viewDot = hasViewFacing ? viewFacing.dot(directionVector) : 0.0D;
+            double bodyDot = hasBodyFacing ? bodyFacing.dot(directionVector) : 0.0D;
+            double facingDot = Math.max(viewDot, bodyDot);
+            if (facingDot < MOUNT_MIN_FACING_DOT) {
+                continue;
+            }
+
             WallContact candidate = probeDirection(
                 player,
-                player.position(),
+                playerPos,
                 directionToWall,
                 null,
                 Vec3.ZERO,
@@ -39,14 +50,6 @@ public final class WallContactSolver {
                 MOUNT_CONTACT_SEARCH_DISTANCE
             );
             if (candidate == null) {
-                continue;
-            }
-
-            Vec3 directionVector = ClimbOrientation.directionVector(directionToWall);
-            double viewDot = viewFacing.lengthSqr() < 1.0E-6D ? 0.0D : viewFacing.dot(directionVector);
-            double bodyDot = bodyFacing.lengthSqr() < 1.0E-6D ? 0.0D : bodyFacing.dot(directionVector);
-            double facingDot = Math.max(viewDot, bodyDot);
-            if (facingDot < MOUNT_MIN_FACING_DOT) {
                 continue;
             }
 
@@ -66,6 +69,7 @@ public final class WallContactSolver {
                 candidate.directionToWall(),
                 candidate.anchorPos(),
                 candidate.wallBlock(),
+                candidate.surfaceBox(),
                 candidate.distance(),
                 facingDot,
                 score
@@ -197,6 +201,7 @@ public final class WallContactSolver {
             directionToWall,
             bestHit.anchorPos(),
             bestHit.wallBlock(),
+            bestHit.surfaceBox(),
             bestHit.distance(),
             intentDot,
             score
@@ -242,7 +247,7 @@ public final class WallContactSolver {
             return null;
         }
 
-        return new SurfaceHit(anchor, wallBlock, distance);
+        return new SurfaceHit(anchor, wallBlock, wallBox, distance);
     }
 
     private static AABB bodyBoxAt(Player player, Vec3 basePos) {
@@ -270,7 +275,7 @@ public final class WallContactSolver {
         );
     }
 
-    private record SurfaceHit(Vec3 anchorPos, BlockPos wallBlock, double distance) {
+    private record SurfaceHit(Vec3 anchorPos, BlockPos wallBlock, AABB surfaceBox, double distance) {
         double sortDistance() {
             return Math.abs(Math.max(0.0D, distance));
         }

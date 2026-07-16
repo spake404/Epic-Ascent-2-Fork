@@ -1,6 +1,6 @@
 package com.tijon.epicascent.skill;
 
-import com.tijon.epicascent.TijonsEpicAscentMod;
+import com.tijon.epicascent.client.ClientClimbInputBridge;
 import com.tijon.epicascent.climb2.ClimbMode;
 import com.tijon.epicascent.climb2.action.ClimbActionType;
 import com.tijon.epicascent.climb2.action.ClimbActions;
@@ -41,21 +41,29 @@ public class WallClimbSkill extends Skill {
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_INPUT_Y.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_STEP_MOVEMENT.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.LEDGE_HANG_IDLE.get());
+        registerDataIfMissing(container, EpicAscentSkillDataKeys.WALL_TRANSFER_IDLE_REVERSE.get());
+        registerDataIfMissing(container, EpicAscentSkillDataKeys.WALL_TRANSFER_TARGET_NORMAL.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.CLIMB_ANCHOR_POS.get());
+        registerDataIfMissing(container, EpicAscentSkillDataKeys.LEDGE_DROP_PULL_ACTIVE.get());
+        registerDataIfMissing(container, EpicAscentSkillDataKeys.LEDGE_DROP_PENDING.get());
+        registerDataIfMissing(container, EpicAscentSkillDataKeys.LEDGE_DROP_PULL_START_POS.get());
         registerDataIfMissing(container, EpicAscentSkillDataKeys.LAST_STAMINA_ACTION.get());
-        runClientHook("registerFromSkill", container);
+        registerClientHook(container);
     }
 
     @Override
     public void onRemoved(SkillContainer container) {
-        runClientHook("unregisterFromSkill", container);
+        unregisterClientHook(container);
+        if (!container.getExecutor().isLogicalClient()) {
+            ClimbRuntime.remove(container.getServerExecutor().getOriginal());
+        }
         super.onRemoved(container);
     }
 
     @Override
     public void onRemoveClient(SkillContainer container) {
-        runClientHook("unregisterFromSkill", container);
+        unregisterClientHook(container);
         super.onRemoveClient(container);
     }
 
@@ -154,14 +162,17 @@ public class WallClimbSkill extends Skill {
         }
     }
 
-    private static void runClientHook(String methodName, SkillContainer container) {
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> {
-            try {
-                Class<?> hooks = Class.forName("com.tijon.epicascent.client.ClientClimbInputBridge");
-                hooks.getMethod(methodName, SkillContainer.class).invoke(null, container);
-            } catch (ReflectiveOperationException exception) {
-                TijonsEpicAscentMod.LOGGER.error("[epicascent:climb2] failed to run client skill hook {}", methodName, exception);
-            }
-        });
+    private static void registerClientHook(SkillContainer container) {
+        DistExecutor.unsafeRunWhenOn(
+            Dist.CLIENT,
+            () -> () -> ClientClimbInputBridge.registerFromSkill(container)
+        );
+    }
+
+    private static void unregisterClientHook(SkillContainer container) {
+        DistExecutor.unsafeRunWhenOn(
+            Dist.CLIENT,
+            () -> () -> ClientClimbInputBridge.unregisterFromSkill(container)
+        );
     }
 }

@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.tijon.epicascent.mixin.client",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "epicascent.refmap.json",
+  "client": [
+    "CameraPositionAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

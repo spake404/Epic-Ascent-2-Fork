@@ -36,6 +36,7 @@ minecraft {
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
             args '-mixin.config=mixins.epicfight.json'
+            args '-mixin.config=epicascent.mixins.json'
 
             mods {
                 "${mod_id}" {
@@ -186,7 +187,8 @@ tasks.named('jar', Jar).configure {
             'Implementation-Title': project.name,
             'Implementation-Version': project.jar.archiveVersion,
             'Implementation-Vendor': mod_authors,
-            'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
+            'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ"),
+            'MixinConfigs': 'epicascent.mixins.json'
         ])
     }
     finalizedBy 'reobfJar'

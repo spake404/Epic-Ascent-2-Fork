@@ -4,6 +4,7 @@ import yesman.epicfight.api.animation.LivingMotion;
 
 public enum EpicAscentLivingMotions implements LivingMotion {
     CLIMB_IDLE,
+    CLIMB_IDLE_REVERSE,
     LEDGE_HANG_IDLE,
     CLIMB_UP,
     CLIMB_DOWN,

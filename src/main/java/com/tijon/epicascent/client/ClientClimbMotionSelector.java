@@ -8,7 +8,12 @@ final class ClientClimbMotionSelector {
     private ClientClimbMotionSelector() {
     }
 
-    static EpicAscentLivingMotions motionForInput(float inputX, float inputY) {
+    static EpicAscentLivingMotions motionForInput(
+        float inputX,
+        float inputY,
+        boolean idleReverse,
+        boolean ledgeHangIdle
+    ) {
         float x = Math.abs(inputX) < INPUT_DEADZONE ? 0.0F : inputX;
         float y = Math.abs(inputY) < INPUT_DEADZONE ? 0.0F : inputY;
 
@@ -20,6 +25,7 @@ final class ClientClimbMotionSelector {
         if (y < 0.0F) return EpicAscentLivingMotions.CLIMB_DOWN;
         if (x < 0.0F) return EpicAscentLivingMotions.CLIMB_LEFT;
         if (x > 0.0F) return EpicAscentLivingMotions.CLIMB_RIGHT;
-        return EpicAscentLivingMotions.CLIMB_IDLE;
+        if (ledgeHangIdle) return EpicAscentLivingMotions.LEDGE_HANG_IDLE;
+        return idleReverse ? EpicAscentLivingMotions.CLIMB_IDLE_REVERSE : EpicAscentLivingMotions.CLIMB_IDLE;
     }
 }

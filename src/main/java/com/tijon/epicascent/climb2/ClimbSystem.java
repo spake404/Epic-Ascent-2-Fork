@@ -15,6 +15,7 @@ import yesman.epicfight.skill.SkillContainer;
 public final class ClimbSystem {
     private static final int LOST_WALL_GRACE_TICKS = 4;
     private static final double INPUT_DEADZONE = 0.15D;
+    private static final double WALL_TRANSFER_INPUT_THRESHOLD = -0.65D;
 
     private ClimbSystem() {
     }
@@ -84,6 +85,32 @@ public final class ClimbSystem {
         return true;
     }
 
+    private static boolean requestWallTransferLeft(ServerPlayer player, ClimbSession session, WallContact target) {
+        if (target == null || !canStartAction(session, ClimbActionType.WALL_TRANSFER_LEFT)) {
+            return false;
+        }
+
+        ClimbActionRuntime.startWallTransferLeft(player, session, target);
+        SkillContainer container = EpicAscentSkills.wallClimbContainer(player);
+        if (container != null) {
+            ClimbRuntime.syncAll(container, session);
+        }
+        return true;
+    }
+
+    private static boolean requestWallTransferRight(ServerPlayer player, ClimbSession session, WallContact target) {
+        if (target == null || !canStartAction(session, ClimbActionType.WALL_TRANSFER_RIGHT)) {
+            return false;
+        }
+
+        ClimbActionRuntime.startWallTransferRight(player, session, target);
+        SkillContainer container = EpicAscentSkills.wallClimbContainer(player);
+        if (container != null) {
+            ClimbRuntime.syncAll(container, session);
+        }
+        return true;
+    }
+
     public static void onAnimationActionBegin(ServerPlayer player, ClimbActionType action) {
         if (player == null || action == null || action == ClimbActionType.NONE) {
             return;
@@ -127,22 +154,31 @@ public final class ClimbSystem {
 
         return switch (action) {
             case WALL_MOUNT -> false;
+            case WALL_TRANSFER_LEFT, WALL_TRANSFER_RIGHT ->
+                session.state == ClimbState.WALL_IDLE || session.state == ClimbState.WALL_MOVE;
             case LEAP_UP, DROP_DOWN -> session.state == ClimbState.WALL_IDLE || session.state == ClimbState.WALL_MOVE;
             case STEP_UP, STEP_DOWN, STEP_LEFT, STEP_RIGHT,
                 STEP_UP_LEFT, STEP_UP_RIGHT, STEP_DOWN_LEFT, STEP_DOWN_RIGHT ->
                 session.state == ClimbState.WALL_IDLE || session.state == ClimbState.WALL_MOVE;
             case WALL_DISMOUNT, LEDGE_CLIMB_UP -> true;
-            case LEDGE_DROP_DOWN -> false;
+            case WALL_TRANSFER_IDLE_BRIDGE, WALL_TRANSFER_RIGHT_IDLE_BRIDGE,
+                LEDGE_DROP_DOWN, LEDGE_DROP_IDLE_BRIDGE -> false;
             case NONE -> false;
         };
     }
 
     private static void tickNone(ServerPlayer player, ClimbSession session) {
+        double previousY = session.previousFreeY;
+        session.previousFreeY = player.getY();
+        if (session.lowWallJumpCandidate && player.tickCount > session.lowWallJumpExpiresAtTick) {
+            session.clearLowWallJumpCandidate();
+        }
+
         if (ClimbActions.LedgeDrop.tickHold(player, session)) {
             return;
         }
 
-        ClimbActions.WallMount.tryStart(player, session);
+        ClimbActions.WallMount.tryStart(player, session, previousY);
     }
 
     private static void tickWall(ServerPlayer player, ClimbSession session) {
@@ -174,6 +210,18 @@ public final class ClimbSystem {
 
         double inputX = deadzone(session.inputX);
         double inputY = deadzone(session.inputY);
+        if (inputX <= WALL_TRANSFER_INPUT_THRESHOLD) {
+            WallContact transferTarget = WallCornerTransferSolver.findLeftInnerCorner(player, session);
+            if (requestWallTransferLeft(player, session, transferTarget)) {
+                return;
+            }
+        }
+        if (inputX >= -WALL_TRANSFER_INPUT_THRESHOLD) {
+            WallContact transferTarget = WallCornerTransferSolver.findRightInnerCorner(player, session);
+            if (requestWallTransferRight(player, session, transferTarget)) {
+                return;
+            }
+        }
         if (inputY < 0.0D && ClimbGroundSupportDetector.hasSupport(player, refreshedContact.wallNormal())) {
             requestAction(player, ClimbActionType.WALL_DISMOUNT);
             return;
@@ -186,6 +234,7 @@ public final class ClimbSystem {
         boolean moving = Math.abs(inputX) > 0.0D || Math.abs(inputY) > 0.0D;
         if (moving) {
             session.ledgeHangIdle = false;
+            session.wallTransferIdleReverse = false;
         }
         if (moving && session.state != ClimbState.WALL_MOVE) {
             ClimbStateMachine.transition(player, session, ClimbState.WALL_MOVE, "input");
@@ -197,6 +246,17 @@ public final class ClimbSystem {
     }
 
     private static void tickAction(ServerPlayer player, ClimbSession session) {
+        if (session.ledgeDropPending) {
+            if (player.tickCount < session.ledgeDropStartTick) {
+                ClimbMovementDriver.applyVelocity(player, Vec3.ZERO);
+                return;
+            }
+
+            ClimbDebug.logLedgeDropStage("server_play_animation", player, session);
+            ClimbActionRuntime.start(player, session, ClimbActionType.LEDGE_DROP_DOWN);
+            return;
+        }
+
         ClimbActionRuntime.tick(player, session);
     }
 

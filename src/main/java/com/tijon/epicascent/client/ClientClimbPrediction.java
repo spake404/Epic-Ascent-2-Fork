@@ -1,5 +1,6 @@
 package com.tijon.epicascent.client;
 
+import com.tijon.epicascent.animation.EpicAscentAnimationConfig;
 import com.tijon.epicascent.climb2.movement.ClimbMovementProfile;
 import com.tijon.epicascent.climb2.ClimbOrientation;
 import com.tijon.epicascent.climb2.action.ClimbActionType;
@@ -51,6 +52,10 @@ public final class ClientClimbPrediction {
             return;
         }
 
+        if (currentAction == ClimbActionType.LEDGE_CLIMB_UP && actionChanged) {
+            mc.player.setDeltaMovement(Vec3.ZERO);
+        }
+
         ClimbMovementControlMode mode = currentAction.movementControlMode();
         if (mode == ClimbMovementControlMode.TARGET_CORRECTION) {
             Vec3 anchor = ClientClimbStateTracker.anchorPos();
@@ -69,6 +74,33 @@ public final class ClientClimbPrediction {
         } else if (mode == ClimbMovementControlMode.DISCRETE_STEP || (mode == ClimbMovementControlMode.CLEAR && actionChanged)) {
             mc.player.setDeltaMovement(Vec3.ZERO);
         }
+    }
+
+    public static void applyLedgeDropPull(float elapsed) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || !ClientClimbStateTracker.isLedgeDropPullActive()) {
+            return;
+        }
+
+        Vec3 startPos = ClientClimbStateTracker.ledgeDropPullStartPos();
+        Vec3 targetPos = ClientClimbStateTracker.anchorPos();
+        if (startPos.lengthSqr() < 1.0E-6D || targetPos.lengthSqr() < 1.0E-6D) {
+            return;
+        }
+
+        float duration = Math.max(
+            0.001F,
+            EpicAscentAnimationConfig.LEDGE_DROP_PULL_END_TIME
+                - EpicAscentAnimationConfig.LEDGE_DROP_CONTACT_TIME
+        );
+        double progress = Mth.clamp(
+            (elapsed - EpicAscentAnimationConfig.LEDGE_DROP_CONTACT_TIME) / duration,
+            0.0F,
+            1.0F
+        );
+        Vec3 expectedPos = startPos.lerp(targetPos, progress);
+        mc.player.setPos(expectedPos.x, expectedPos.y, expectedPos.z);
+        mc.player.setDeltaMovement(Vec3.ZERO);
     }
 
     public static void applyWallMotion(float inputX, float inputY) {

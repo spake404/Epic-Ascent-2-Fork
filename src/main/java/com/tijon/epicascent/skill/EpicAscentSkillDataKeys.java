@@ -54,6 +54,16 @@ public final class EpicAscentSkillDataKeys {
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.BOOLEAN, false, false, WallClimbSkill.class)
     );
 
+    public static final RegistryObject<SkillDataKey<Boolean>> WALL_TRANSFER_IDLE_REVERSE = DATA_KEYS.register(
+        "wall_transfer_idle_reverse",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.BOOLEAN, false, false, WallClimbSkill.class)
+    );
+
+    public static final RegistryObject<SkillDataKey<Vec3>> WALL_TRANSFER_TARGET_NORMAL = DATA_KEYS.register(
+        "wall_transfer_target_normal",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.VEC3, Vec3.ZERO, false, WallClimbSkill.class)
+    );
+
     public static final RegistryObject<SkillDataKey<Vec3>> CLIMB_WALL_NORMAL = DATA_KEYS.register(
         "climb_wall_normal",
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.VEC3, Vec3.ZERO, false, WallClimbSkill.class)
@@ -61,6 +71,26 @@ public final class EpicAscentSkillDataKeys {
 
     public static final RegistryObject<SkillDataKey<Vec3>> CLIMB_ANCHOR_POS = DATA_KEYS.register(
         "climb_anchor_pos",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.VEC3, Vec3.ZERO, false, WallClimbSkill.class)
+    );
+
+    public static final RegistryObject<SkillDataKey<Boolean>> LEDGE_DROP_PULL_ACTIVE = DATA_KEYS.register(
+        "ledge_drop_pull_active",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.BOOLEAN, false, false, WallClimbSkill.class)
+    );
+
+    public static final RegistryObject<SkillDataKey<Boolean>> LEDGE_DROP_PENDING = DATA_KEYS.register(
+        "ledge_drop_pending",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.BOOLEAN, false, false, WallClimbSkill.class)
+    );
+
+    public static final RegistryObject<SkillDataKey<Vec3>> LEDGE_DROP_PULL_START_POS = DATA_KEYS.register(
+        "ledge_drop_pull_start_pos",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.VEC3, Vec3.ZERO, false, WallClimbSkill.class)
+    );
+
+    public static final RegistryObject<SkillDataKey<Vec3>> LEDGE_CLIMB_ENTRY_CORRECTION = DATA_KEYS.register(
+        "ledge_climb_entry_correction",
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.VEC3, Vec3.ZERO, false, WallClimbSkill.class)
     );
 

@@ -36,6 +36,7 @@ public final class ClientInputHandler {
         }
 
         ClientClimbStateTracker.refreshFromSkillData();
+        ClientClimbCameraController.tick(Minecraft.getInstance());
         ClientClimbStateTracker.tickLocalFacing();
         ClientClimbPrediction.applyActionMovementControl(
             ClientClimbStateTracker.isActionMode() ? ClientClimbStateTracker.action() : null

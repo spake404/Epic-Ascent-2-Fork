@@ -25,8 +25,17 @@ public final class ClimbSession {
     public WallContact ledgeDropContact;
     public int ledgeDropMissTicks;
     public boolean ledgeDropPlayedForHold;
+    public boolean ledgeDropPending;
+    public int ledgeDropStartTick;
     public boolean ledgeHangIdle;
-    public boolean restoredGravity;
+    public boolean wallTransferIdleReverse;
+    public boolean resumeChecked;
+    public double previousFreeY = Double.NaN;
+    public boolean lowWallJumpCandidate;
+    public int lowWallJumpBlockX;
+    public int lowWallJumpBlockZ;
+    public double lowWallJumpTopY = Double.NaN;
+    public int lowWallJumpExpiresAtTick;
 
     public ClimbMode mode() {
         return mode;
@@ -62,10 +71,13 @@ public final class ClimbSession {
         stateTicks = 0;
         lostWallTicks = 0;
         action.clear();
+        clearLowWallJumpCandidate();
     }
 
     public void beginAction(ClimbActionType type, int tick) {
         mode = ClimbMode.ACTION;
+        ledgeDropPending = false;
+        ledgeDropStartTick = 0;
         action.set(type, tick, wallNormal, anchorPos);
         stateTicks = 0;
         lostWallTicks = 0;
@@ -74,6 +86,8 @@ public final class ClimbSession {
         ledgeDropMissTicks = 0;
         ledgeDropPlayedForHold = false;
         ledgeHangIdle = false;
+        wallTransferIdleReverse = false;
+        clearLowWallJumpCandidate();
     }
 
     public void clearAction() {
@@ -94,6 +108,22 @@ public final class ClimbSession {
         inputExpiresAtTick = 0;
     }
 
+    public void rememberLowWallJumpCandidate(int blockX, int blockZ, double wallTopY, int expiresAtTick) {
+        lowWallJumpCandidate = true;
+        lowWallJumpBlockX = blockX;
+        lowWallJumpBlockZ = blockZ;
+        lowWallJumpTopY = wallTopY;
+        lowWallJumpExpiresAtTick = expiresAtTick;
+    }
+
+    public void clearLowWallJumpCandidate() {
+        lowWallJumpCandidate = false;
+        lowWallJumpBlockX = 0;
+        lowWallJumpBlockZ = 0;
+        lowWallJumpTopY = Double.NaN;
+        lowWallJumpExpiresAtTick = 0;
+    }
+
     public void resetRuntime() {
         mode = ClimbMode.NONE;
         state = ClimbState.NONE;
@@ -112,6 +142,8 @@ public final class ClimbSession {
         ledgeDropMissTicks = 0;
         ledgeDropPlayedForHold = false;
         ledgeHangIdle = false;
-        restoredGravity = false;
+        wallTransferIdleReverse = false;
+        previousFreeY = Double.NaN;
+        clearLowWallJumpCandidate();
     }
 }

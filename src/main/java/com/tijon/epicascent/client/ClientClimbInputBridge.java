@@ -23,6 +23,8 @@ public final class ClientClimbInputBridge {
     private static SkillContainer activeContainer;
     private static float currentInputX;
     private static float currentInputY;
+    private static float lastSyncedInputX = Float.NaN;
+    private static float lastSyncedInputY = Float.NaN;
 
     private ClientClimbInputBridge() {
     }
@@ -86,6 +88,8 @@ public final class ClientClimbInputBridge {
         registeredPlayerId = playerId;
         registeredPatch = patch;
         activeContainer = container;
+        lastSyncedInputX = Float.NaN;
+        lastSyncedInputY = Float.NaN;
         if (ClimbDebug.ENABLED) {
             TijonsEpicAscentMod.LOGGER.debug("[epicascent:climb2] registered Epic Fight movement input listener");
         }
@@ -100,6 +104,8 @@ public final class ClientClimbInputBridge {
         activeContainer = null;
         currentInputX = 0.0F;
         currentInputY = 0.0F;
+        lastSyncedInputX = Float.NaN;
+        lastSyncedInputY = Float.NaN;
     }
 
     public static float currentInputX() {
@@ -164,8 +170,14 @@ public final class ClientClimbInputBridge {
             return;
         }
 
-        container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_INPUT_X.get(), currentInputX);
-        container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_INPUT_Y.get(), currentInputY);
+        if (Float.compare(lastSyncedInputX, currentInputX) != 0) {
+            container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_INPUT_X.get(), currentInputX);
+            lastSyncedInputX = currentInputX;
+        }
+        if (Float.compare(lastSyncedInputY, currentInputY) != 0) {
+            container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_INPUT_Y.get(), currentInputY);
+            lastSyncedInputY = currentInputY;
+        }
     }
 
 }

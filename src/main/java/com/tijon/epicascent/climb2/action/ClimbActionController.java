@@ -1,6 +1,5 @@
 package com.tijon.epicascent.climb2.action;
 
-import com.tijon.epicascent.TijonsEpicAscentMod;
 import com.tijon.epicascent.climb2.ClimbSystem;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -10,7 +9,15 @@ import yesman.epicfight.api.animation.types.ActionAnimation;
 import yesman.epicfight.world.capabilities.entitypatch.LivingEntityPatch;
 
 public final class ClimbActionController {
+    private static ClientLedgeDropPullHandler clientLedgeDropPullHandler = elapsed -> {
+    };
+
     private ClimbActionController() {
+    }
+
+    public static void setClientLedgeDropPullHandler(ClientLedgeDropPullHandler handler) {
+        clientLedgeDropPullHandler = handler == null ? elapsed -> {
+        } : handler;
     }
 
     public static ActionAnimation attach(ActionAnimation animation, ClimbActionType action) {
@@ -49,19 +56,34 @@ public final class ClimbActionController {
         ClimbActionType action,
         yesman.epicfight.api.asset.AssetAccessor<? extends yesman.epicfight.api.animation.types.StaticAnimation> animation
     ) {
-        ServerPlayer player = serverPlayer(entitypatch);
-        if (player == null) {
-            return;
-        }
-
         entitypatch.getAnimator().getPlayer(animation).ifPresent(animationPlayer ->
-            ClimbSystem.onAnimationActionTick(
-                player,
+            onAnimationPlayerTick(
+                entitypatch,
                 action,
                 animationPlayer.getPrevElapsedTime(),
                 animationPlayer.getElapsedTime()
             )
         );
+    }
+
+    private static void onAnimationPlayerTick(
+        LivingEntityPatch<?> entitypatch,
+        ClimbActionType action,
+        float prevElapsed,
+        float elapsed
+    ) {
+        ServerPlayer player = serverPlayer(entitypatch);
+        if (player != null) {
+            ClimbSystem.onAnimationActionTick(player, action, prevElapsed, elapsed);
+            return;
+        }
+        if (action == ClimbActionType.LEDGE_DROP_DOWN && entitypatch.getOriginal().level().isClientSide) {
+            runClientLedgeDropPull(elapsed);
+        }
+    }
+
+    private static void runClientLedgeDropPull(float elapsed) {
+        clientLedgeDropPullHandler.apply(elapsed);
     }
 
     private static void onEnd(LivingEntityPatch<?> entitypatch, ClimbActionType action) {
@@ -88,6 +110,11 @@ public final class ClimbActionController {
             player.position()
         );
         ClimbSystem.onStepMove(player, action);
+    }
+
+    @FunctionalInterface
+    public interface ClientLedgeDropPullHandler {
+        void apply(float elapsed);
     }
 
 }

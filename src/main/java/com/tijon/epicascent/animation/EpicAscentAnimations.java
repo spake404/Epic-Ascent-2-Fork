@@ -10,6 +10,7 @@ import yesman.epicfight.api.animation.types.StaticAnimation;
 @Mod.EventBusSubscriber(modid = TijonsEpicAscentMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class EpicAscentAnimations {
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> CLIMB_IDLE;
+    public static AnimationManager.AnimationAccessor<? extends StaticAnimation> CLIMB_IDLE_REVERSE;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> LEDGE_HANG_IDLE;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> CLIMB_UP;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> CLIMB_DOWN;
@@ -31,8 +32,13 @@ public final class EpicAscentAnimations {
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> CLIMB_LEAP_UP;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> WALL_MOUNT;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> WALL_DISMOUNT;
+    public static AnimationManager.AnimationAccessor<? extends StaticAnimation> WALL_TRANSFER_LEFT;
+    public static AnimationManager.AnimationAccessor<? extends StaticAnimation> WALL_TRANSFER_IDLE_BRIDGE;
+    public static AnimationManager.AnimationAccessor<? extends StaticAnimation> WALL_TRANSFER_RIGHT;
+    public static AnimationManager.AnimationAccessor<? extends StaticAnimation> WALL_TRANSFER_RIGHT_IDLE_BRIDGE;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> LEDGE_CLIMB_UP;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> LEDGE_DROP_DOWN;
+    public static AnimationManager.AnimationAccessor<? extends StaticAnimation> LEDGE_DROP_IDLE_BRIDGE;
 
     private EpicAscentAnimations() {
     }
@@ -40,8 +46,11 @@ public final class EpicAscentAnimations {
     @SubscribeEvent
     public static void registerAnimations(AnimationManager.AnimationRegistryEvent event) {
         event.newBuilder(TijonsEpicAscentMod.MOD_ID, builder -> {
-            CLIMB_IDLE = builder.nextAccessor("biped/climb/idle", accessor ->
-                EpicAscentAnimationFactory.loopAnim(accessor, EpicAscentAnimationConfig.CLIMB_IDLE_TRANSITION));
+            CLIMB_IDLE = builder.nextAccessor("biped/climb/idle", EpicAscentAnimationFactory::climbIdleAnim);
+            CLIMB_IDLE_REVERSE = builder.nextAccessor(
+                "biped/climb/idle_reverse",
+                EpicAscentAnimationFactory::wallTransferIdleAnim
+            );
             LEDGE_HANG_IDLE = builder.nextAccessor("biped/climb/ledge_hang_idle", EpicAscentAnimationFactory::ledgeHangIdleAnim);
 
             CLIMB_UP = builder.nextAccessor("biped/climb/up", accessor ->
@@ -78,8 +87,7 @@ public final class EpicAscentAnimations {
             CLIMB_DOWN_RIGHT_STEP = builder.nextAccessor("biped/climb/down_right_step", accessor ->
                 EpicAscentAnimationFactory.stepActionAnim(accessor, ClimbActionType.STEP_DOWN_RIGHT));
 
-            CLIMB_DROP_DOWN = builder.nextAccessor("biped/climb/drop_down", accessor ->
-                EpicAscentAnimationFactory.controlledActionAnim(accessor, ClimbActionType.DROP_DOWN));
+            CLIMB_DROP_DOWN = builder.nextAccessor("biped/climb/drop_down", EpicAscentAnimationFactory::dropDownActionAnim);
             CLIMB_LEAP_UP = builder.nextAccessor("biped/climb/leap_up", EpicAscentAnimationFactory::leapActionAnim);
             WALL_MOUNT = builder.nextAccessor("biped/climb/wall_mount", accessor ->
                 EpicAscentAnimationFactory.controlledActionAnim(
@@ -89,9 +97,31 @@ public final class EpicAscentAnimations {
                 ));
             WALL_DISMOUNT = builder.nextAccessor("biped/climb/wall_dismount", accessor ->
                 EpicAscentAnimationFactory.controlledActionAnim(accessor, ClimbActionType.WALL_DISMOUNT));
-            LEDGE_CLIMB_UP = builder.nextAccessor("biped/climb/ledge_climb_up", accessor ->
-                EpicAscentAnimationFactory.rootMotionActionAnim(accessor, ClimbActionType.LEDGE_CLIMB_UP));
+            WALL_TRANSFER_LEFT = builder.nextAccessor(
+                "biped/climb/wall_transfer_left",
+                EpicAscentAnimationFactory::wallTransferActionAnim
+            );
+            WALL_TRANSFER_IDLE_BRIDGE = builder.nextAccessor(
+                "biped/climb/wall_transfer_idle_bridge",
+                EpicAscentAnimationFactory::wallTransferIdleBridgeAnim
+            );
+            WALL_TRANSFER_RIGHT = builder.nextAccessor(
+                "biped/climb/wall_transfer_right",
+                EpicAscentAnimationFactory::wallTransferRightActionAnim
+            );
+            WALL_TRANSFER_RIGHT_IDLE_BRIDGE = builder.nextAccessor(
+                "biped/climb/wall_transfer_right_idle_bridge",
+                EpicAscentAnimationFactory::wallTransferRightIdleBridgeAnim
+            );
+            LEDGE_CLIMB_UP = builder.nextAccessor(
+                "biped/climb/ledge_climb_up",
+                EpicAscentAnimationFactory::ledgeClimbUpActionAnim
+            );
             LEDGE_DROP_DOWN = builder.nextAccessor("biped/climb/ledge_drop_down", EpicAscentAnimationFactory::ledgeDropDownActionAnim);
+            LEDGE_DROP_IDLE_BRIDGE = builder.nextAccessor(
+                "biped/climb/ledge_drop_idle_bridge",
+                EpicAscentAnimationFactory::ledgeDropIdleBridgeAnim
+            );
         });
     }
 
