@@ -2,6 +2,7 @@ plugins {
     id 'eclipse'
     id 'idea'
     id 'net.minecraftforge.gradle' version '[6.0.16,6.2)'
+    id 'org.spongepowered.mixin' version '0.7.+'
     id 'org.parchmentmc.librarian.forgegradle' version '1.+'
 }
 
@@ -62,6 +63,11 @@ minecraft {
     }
 }
 
+mixin {
+    add sourceSets.main, 'epicascent.refmap.json'
+    config 'epicascent.mixins.json'
+}
+
 repositories {
     mavenCentral()
     maven {
@@ -84,6 +90,7 @@ repositories {
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 
     // Prefer Epic Fight artifacts from the local source repo in untitled folder 31.
     def efRepoDir = file(epicfight_repo_dir)
