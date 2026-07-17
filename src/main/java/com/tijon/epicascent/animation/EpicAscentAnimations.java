@@ -31,6 +31,7 @@ public final class EpicAscentAnimations {
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> CLIMB_DROP_DOWN;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> CLIMB_LEAP_UP;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> WALL_MOUNT;
+    public static AnimationManager.AnimationAccessor<? extends StaticAnimation> WALL_MOUNT_IDLE_BRIDGE;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> WALL_DISMOUNT;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> WALL_TRANSFER_LEFT;
     public static AnimationManager.AnimationAccessor<? extends StaticAnimation> WALL_TRANSFER_IDLE_BRIDGE;
@@ -89,12 +90,14 @@ public final class EpicAscentAnimations {
 
             CLIMB_DROP_DOWN = builder.nextAccessor("biped/climb/drop_down", EpicAscentAnimationFactory::dropDownActionAnim);
             CLIMB_LEAP_UP = builder.nextAccessor("biped/climb/leap_up", EpicAscentAnimationFactory::leapActionAnim);
-            WALL_MOUNT = builder.nextAccessor("biped/climb/wall_mount", accessor ->
-                EpicAscentAnimationFactory.controlledActionAnim(
-                    accessor,
-                    ClimbActionType.WALL_MOUNT,
-                    EpicAscentAnimationConfig.WALL_MOUNT_PLAY_SPEED
-                ));
+            WALL_MOUNT = builder.nextAccessor(
+                "biped/climb/wall_mount",
+                EpicAscentAnimationFactory::wallMountActionAnim
+            );
+            WALL_MOUNT_IDLE_BRIDGE = builder.nextAccessor(
+                "biped/climb/wall_mount_idle_bridge",
+                EpicAscentAnimationFactory::wallMountIdleBridgeAnim
+            );
             WALL_DISMOUNT = builder.nextAccessor("biped/climb/wall_dismount", accessor ->
                 EpicAscentAnimationFactory.controlledActionAnim(accessor, ClimbActionType.WALL_DISMOUNT));
             WALL_TRANSFER_LEFT = builder.nextAccessor(

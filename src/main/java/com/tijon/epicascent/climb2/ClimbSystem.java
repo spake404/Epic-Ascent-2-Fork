@@ -161,7 +161,7 @@ public final class ClimbSystem {
                 STEP_UP_LEFT, STEP_UP_RIGHT, STEP_DOWN_LEFT, STEP_DOWN_RIGHT ->
                 session.state == ClimbState.WALL_IDLE || session.state == ClimbState.WALL_MOVE;
             case WALL_DISMOUNT, LEDGE_CLIMB_UP -> true;
-            case WALL_TRANSFER_IDLE_BRIDGE, WALL_TRANSFER_RIGHT_IDLE_BRIDGE,
+            case WALL_MOUNT_IDLE_BRIDGE, WALL_TRANSFER_IDLE_BRIDGE, WALL_TRANSFER_RIGHT_IDLE_BRIDGE,
                 LEDGE_DROP_DOWN, LEDGE_DROP_IDLE_BRIDGE -> false;
             case NONE -> false;
         };
@@ -182,13 +182,12 @@ public final class ClimbSystem {
     }
 
     private static void tickWall(ServerPlayer player, ClimbSession session) {
-        if (session.state == ClimbState.WALL_MOUNT) {
-            ClimbActions.WallMount.applyCorrection(player, session);
-            return;
-        }
-
         WallContact refreshedContact = WallTransitionSolver.resolveStableContact(player, session);
         if (refreshedContact == null) {
+            if (ClimbDebug.isLeapReturnWallWindowActive(player)) {
+                ClimbDebug.logLeapServer("post_return_wall_no_contact", player, session, Float.NaN, Float.NaN);
+                ClimbDebug.advanceLeapReturnWallWindow(player);
+            }
             session.lostWallTicks++;
             if (session.lostWallTicks > LOST_WALL_GRACE_TICKS) {
                 ClimbActionRuntime.start(player, session, ClimbActionType.DROP_DOWN);
@@ -243,6 +242,10 @@ public final class ClimbSystem {
         }
 
         ClimbMovementDriver.applyWallMove(player, session, refreshedContact, inputX, inputY);
+        if (ClimbDebug.isLeapReturnWallWindowActive(player)) {
+            ClimbDebug.logLeapServer("post_return_wall_tick", player, session, Float.NaN, Float.NaN);
+            ClimbDebug.advanceLeapReturnWallWindow(player);
+        }
     }
 
     private static void tickAction(ServerPlayer player, ClimbSession session) {
@@ -261,6 +264,7 @@ public final class ClimbSystem {
     }
 
     public static void reset(ServerPlayer player, ClimbSession session) {
+        ClimbDebug.clearLeapReturnWallWindow(player);
         player.setNoGravity(false);
         ClimbActionRuntime.releaseModelYaw(player);
         session.resetRuntime();

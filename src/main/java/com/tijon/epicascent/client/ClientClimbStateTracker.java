@@ -35,6 +35,7 @@ public final class ClientClimbStateTracker {
     private static ClimbActionType lastLoggedAction = ClimbActionType.NONE;
     private static boolean lastLoggedLedgeHangIdle;
     private static int wallTransferDebugTicks;
+    private static int leapDebugTicks;
 
     private ClientClimbStateTracker() {
     }
@@ -61,6 +62,9 @@ public final class ClientClimbStateTracker {
         ClimbMode newMode = modeFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_MODE.get()));
         ClimbState newState = stateFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_STATE.get()));
         ClimbActionType newAction = actionFromId(container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_ACTION.get()));
+        ClimbMode previousMode = mode;
+        ClimbState previousState = state;
+        ClimbActionType previousAction = action;
         boolean newLedgeHangIdle = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.LEDGE_HANG_IDLE.get());
         boolean newLedgeDropPending = container.getDataManager().getDataValue(
             EpicAscentSkillDataKeys.LEDGE_DROP_PENDING.get()
@@ -96,6 +100,7 @@ public final class ClientClimbStateTracker {
         ledgeClimbEntryCorrection = container.getDataManager().getDataValue(
             EpicAscentSkillDataKeys.LEDGE_CLIMB_ENTRY_CORRECTION.get()
         );
+        updateLeapDebugWindow(mc, previousMode, previousState, previousAction);
         if ((wallTransferBridge || newLedgeDropPending || enteringLedgeDrop || enteringLedgeHangIdle)
             && wallNormal.lengthSqr() >= 1.0E-6D) {
             Vec3 facingNormal = wallTransferBridge && wallTransferTargetNormal.lengthSqr() >= 1.0E-6D
@@ -106,6 +111,43 @@ public final class ClientClimbStateTracker {
             patch.setModelYRot(targetYaw, false);
         }
         logStateChange("refresh");
+    }
+
+    private static void updateLeapDebugWindow(
+        Minecraft mc,
+        ClimbMode previousMode,
+        ClimbState previousState,
+        ClimbActionType previousAction
+    ) {
+        if (!ClimbDebug.LEAP_ENABLED || mc.player == null) {
+            return;
+        }
+
+        if (action == ClimbActionType.LEAP_UP || previousAction == ClimbActionType.LEAP_UP) {
+            leapDebugTicks = 12;
+        }
+        if (leapDebugTicks <= 0) {
+            return;
+        }
+
+        String stage = action == ClimbActionType.LEAP_UP
+            ? "state_refresh_leap"
+            : previousAction == ClimbActionType.LEAP_UP ? "state_refresh_exit_leap" : "state_refresh_post_leap";
+        ClimbDebug.logLeapClientState(
+            stage,
+            mc.player.tickCount,
+            mc.player.position(),
+            mc.player.getDeltaMovement(),
+            previousMode,
+            previousState,
+            previousAction,
+            mode,
+            state,
+            action,
+            wallNormal,
+            anchorPos
+        );
+        leapDebugTicks--;
     }
 
     private static void clear() {
@@ -285,6 +327,10 @@ public final class ClientClimbStateTracker {
 
     public static boolean isInputLocked() {
         return mode == ClimbMode.ACTION;
+    }
+
+    public static boolean isLeapDebugWindowActive() {
+        return ClimbDebug.LEAP_ENABLED && leapDebugTicks > 0;
     }
 
     public static Vec3 wallNormal() {

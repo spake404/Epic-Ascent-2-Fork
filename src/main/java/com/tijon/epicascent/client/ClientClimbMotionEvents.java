@@ -4,10 +4,13 @@ import com.tijon.epicascent.TijonsEpicAscentMod;
 import com.tijon.epicascent.animation.EpicAscentAnimations;
 import com.tijon.epicascent.animation.EpicAscentLivingMotions;
 import com.tijon.epicascent.animation.WallTransferIdleBridgeAnimation;
+import com.tijon.epicascent.climb2.ClimbDebug;
 import com.tijon.epicascent.climb2.action.ClimbActionController;
+import com.tijon.epicascent.climb2.action.ClimbActionType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -43,6 +46,10 @@ public final class ClientClimbMotionEvents {
         event.getAnimator().addLivingAnimation(EpicAscentLivingMotions.CLIMB_UP_RIGHT, EpicAscentAnimations.CLIMB_UP_RIGHT);
         event.getAnimator().addLivingAnimation(EpicAscentLivingMotions.CLIMB_DOWN_LEFT, EpicAscentAnimations.CLIMB_DOWN_LEFT);
         event.getAnimator().addLivingAnimation(EpicAscentLivingMotions.CLIMB_DOWN_RIGHT, EpicAscentAnimations.CLIMB_DOWN_RIGHT);
+
+        if (event.getEntityPatch().isLogicalClient()) {
+            ClientAnimationWarmup.warmNow();
+        }
     }
 
     private static void registerClientHooks() {
@@ -60,6 +67,13 @@ public final class ClientClimbMotionEvents {
         clientHooksRegistered = true;
     }
 
+    @SubscribeEvent
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            ClientAnimationWarmup.tick();
+        }
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void chooseClimbLivingMotion(UpdatePlayerMotionEvent.BaseLayer event) {
         LocalPlayer player = Minecraft.getInstance().player;
@@ -68,19 +82,54 @@ public final class ClientClimbMotionEvents {
         }
 
         if (event.inaction()) {
+            logLeapMotion(player, true, "base_layer_skip_inaction", "none");
             return;
         }
 
-        if (!ClientClimbStateTracker.isWallMode()) {
+        boolean leapReturnGap = ClientClimbStateTracker.isActionMode()
+            && ClientClimbStateTracker.action() == ClimbActionType.LEAP_UP;
+        if (!ClientClimbStateTracker.isWallMode() && !leapReturnGap) {
+            logLeapMotion(player, false, "base_layer_skip_not_wall", "none");
             return;
         }
 
-        event.setMotion(ClientClimbMotionSelector.motionForInput(
+        EpicAscentLivingMotions selectedMotion = leapReturnGap
+            ? EpicAscentLivingMotions.CLIMB_IDLE
+            : ClientClimbMotionSelector.motionForInput(
+                ClientClimbInputBridge.currentInputX(),
+                ClientClimbInputBridge.currentInputY(),
+                ClientClimbStateTracker.isWallTransferIdleReverse(),
+                ClientClimbStateTracker.isLedgeHangIdle()
+            );
+        event.setMotion(selectedMotion);
+        logLeapMotion(
+            player,
+            false,
+            leapReturnGap ? "base_layer_set_leap_return_idle" : "base_layer_set_motion",
+            selectedMotion.name()
+        );
+    }
+
+    private static void logLeapMotion(LocalPlayer player, boolean inaction, String stage, String selectedMotion) {
+        if (!ClientClimbStateTracker.isLeapDebugWindowActive()) {
+            return;
+        }
+
+        ClimbDebug.logLeapClientMotion(
+            stage,
+            player.tickCount,
+            player.position(),
+            player.getDeltaMovement(),
+            ClientClimbStateTracker.mode(),
+            ClientClimbStateTracker.state(),
+            ClientClimbStateTracker.action(),
+            inaction,
             ClientClimbInputBridge.currentInputX(),
             ClientClimbInputBridge.currentInputY(),
-            ClientClimbStateTracker.isWallTransferIdleReverse(),
-            ClientClimbStateTracker.isLedgeHangIdle()
-        ));
+            selectedMotion,
+            ClientClimbStateTracker.wallNormal(),
+            ClientClimbStateTracker.anchorPos()
+        );
     }
 
 }

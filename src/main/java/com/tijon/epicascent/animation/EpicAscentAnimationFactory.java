@@ -168,8 +168,60 @@ final class EpicAscentAnimationFactory {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation wallMountActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        ActionAnimation animation = new IdleRootAlignedActionAnimation(
+            0.05F,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED,
+            () -> EpicAscentAnimations.CLIMB_IDLE,
+            0.0F,
+            EpicAscentAnimationConfig.WALL_MOUNT_IDLE_ALIGN_START,
+            EpicAscentAnimationConfig.WALL_MOUNT_IDLE_ALIGN_END,
+            true
+        );
+        ClimbActions.WallMount.configureAnimation(animation);
+        animation.addProperty(
+            AnimationProperty.StaticAnimationProperty.PLAY_SPEED_MODIFIER,
+            (self, entitypatch, speed, prevElapsed, elapsed) ->
+                speed * EpicAscentAnimationConfig.WALL_MOUNT_PLAY_SPEED
+        );
+        return ClimbActionController.attach(animation, ClimbActionType.WALL_MOUNT);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation wallMountIdleBridgeAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        WallMountIdleBridgeAnimation animation = new WallMountIdleBridgeAnimation(
+            EpicAscentAnimationConfig.WALL_MOUNT_IDLE_BRIDGE_DURATION,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED
+        );
+        animation.setResourceLocation(TijonsEpicAscentMod.MOD_ID, "biped/climb/idle_bridge_pose");
+        animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
+        animation.addProperty(ActionAnimationProperty.REMOVE_DELTA_MOVEMENT, true);
+        animation.addProperty(ActionAnimationProperty.MOVE_ON_LINK, false);
+        animation.addProperty(
+            ActionAnimationProperty.COORD_GET,
+            (self, entitypatch, coord, prevElapsed, elapsed) -> new Vec3f()
+        );
+        animation.newTimePair(0.0F, Float.MAX_VALUE)
+            .addState(EntityState.TURNING_LOCKED, true);
+        addClimbLookProperties(animation);
+        return ClimbActionController.attach(animation, ClimbActionType.WALL_MOUNT_IDLE_BRIDGE);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
     static ActionAnimation leapActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
-        ActionAnimation animation = new ActionAnimation(0.05F, (AnimationManager.AnimationAccessor) accessor, EPIC_ASCENT_BIPED);
+        ActionAnimation animation = new IdleRootAlignedActionAnimation(
+            0.05F,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED,
+            () -> EpicAscentAnimations.CLIMB_IDLE,
+            0.0F,
+            EpicAscentAnimationConfig.leapUpMoveEnd(),
+            EpicAscentAnimationConfig.LEAP_UP_ANIMATION_DURATION,
+            true,
+            true
+        );
         ClimbActions.LeapUp.configureAnimation(animation);
         return ClimbActionController.attach(animation, ClimbActionType.LEAP_UP);
     }
@@ -261,7 +313,7 @@ final class EpicAscentAnimationFactory {
             (AnimationManager.AnimationAccessor) accessor,
             EPIC_ASCENT_BIPED
         );
-        animation.setResourceLocation(TijonsEpicAscentMod.MOD_ID, "biped/climb/idle");
+        animation.setResourceLocation(TijonsEpicAscentMod.MOD_ID, "biped/climb/idle_bridge_pose");
         animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
         animation.addProperty(ActionAnimationProperty.REMOVE_DELTA_MOVEMENT, true);
         animation.addProperty(ActionAnimationProperty.MOVE_ON_LINK, false);

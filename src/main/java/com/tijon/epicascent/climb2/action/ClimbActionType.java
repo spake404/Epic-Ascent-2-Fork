@@ -7,6 +7,7 @@ import yesman.epicfight.api.asset.AssetAccessor;
 public enum ClimbActionType {
     NONE,
     WALL_MOUNT,
+    WALL_MOUNT_IDLE_BRIDGE,
     WALL_DISMOUNT,
     WALL_TRANSFER_LEFT,
     WALL_TRANSFER_IDLE_BRIDGE,
@@ -29,6 +30,7 @@ public enum ClimbActionType {
     public AssetAccessor<? extends StaticAnimation> animation() {
         return switch (this) {
             case WALL_MOUNT -> EpicAscentAnimations.WALL_MOUNT;
+            case WALL_MOUNT_IDLE_BRIDGE -> EpicAscentAnimations.WALL_MOUNT_IDLE_BRIDGE;
             case WALL_DISMOUNT -> EpicAscentAnimations.WALL_DISMOUNT;
             case WALL_TRANSFER_LEFT -> EpicAscentAnimations.WALL_TRANSFER_LEFT;
             case WALL_TRANSFER_IDLE_BRIDGE -> EpicAscentAnimations.WALL_TRANSFER_IDLE_BRIDGE;
@@ -53,13 +55,12 @@ public enum ClimbActionType {
 
     public ClimbMovementControlMode movementControlMode() {
         return switch (this) {
-            case WALL_MOUNT -> ClimbMovementControlMode.TARGET_CORRECTION;
-            case WALL_TRANSFER_LEFT, WALL_TRANSFER_RIGHT, LEAP_UP, DROP_DOWN, LEDGE_CLIMB_UP, LEDGE_DROP_DOWN ->
+            case WALL_MOUNT, WALL_TRANSFER_LEFT, WALL_TRANSFER_RIGHT, LEAP_UP, DROP_DOWN, LEDGE_CLIMB_UP, LEDGE_DROP_DOWN ->
                 ClimbMovementControlMode.ROOT_MOTION;
             case STEP_UP, STEP_DOWN, STEP_LEFT, STEP_RIGHT,
                 STEP_UP_LEFT, STEP_UP_RIGHT, STEP_DOWN_LEFT, STEP_DOWN_RIGHT ->
                 ClimbMovementControlMode.DISCRETE_STEP;
-            case WALL_DISMOUNT, WALL_TRANSFER_IDLE_BRIDGE, WALL_TRANSFER_RIGHT_IDLE_BRIDGE,
+            case WALL_MOUNT_IDLE_BRIDGE, WALL_DISMOUNT, WALL_TRANSFER_IDLE_BRIDGE, WALL_TRANSFER_RIGHT_IDLE_BRIDGE,
                 LEDGE_DROP_IDLE_BRIDGE -> ClimbMovementControlMode.CLEAR;
             case NONE -> ClimbMovementControlMode.PRESERVE;
         };
@@ -67,7 +68,7 @@ public enum ClimbActionType {
 
     public boolean returnsToWall() {
         return switch (this) {
-            case WALL_MOUNT, WALL_TRANSFER_LEFT, WALL_TRANSFER_IDLE_BRIDGE,
+            case WALL_MOUNT, WALL_MOUNT_IDLE_BRIDGE, WALL_TRANSFER_LEFT, WALL_TRANSFER_IDLE_BRIDGE,
                 WALL_TRANSFER_RIGHT, WALL_TRANSFER_RIGHT_IDLE_BRIDGE, LEAP_UP, LEDGE_DROP_DOWN,
                 LEDGE_DROP_IDLE_BRIDGE,
                 STEP_UP, STEP_DOWN, STEP_LEFT, STEP_RIGHT,

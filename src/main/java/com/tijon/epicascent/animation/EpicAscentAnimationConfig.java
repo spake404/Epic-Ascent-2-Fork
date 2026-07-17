@@ -4,6 +4,12 @@ import com.tijon.epicascent.config.EpicAscentClientConfig;
 
 public final class EpicAscentAnimationConfig {
     public static final float WALL_MOUNT_PLAY_SPEED = 1.5F;
+    public static final float WALL_MOUNT_ANIMATION_DURATION = 1.2667F;
+    public static final float WALL_MOUNT_MOVE_START = 0.05F;
+    public static final float WALL_MOUNT_MOVE_END = 0.95F;
+    public static final float WALL_MOUNT_IDLE_ALIGN_START = WALL_MOUNT_MOVE_START;
+    public static final float WALL_MOUNT_IDLE_ALIGN_END = WALL_MOUNT_MOVE_END;
+    public static final float WALL_MOUNT_IDLE_BRIDGE_DURATION = 0.15F;
     public static final float CLIMB_MOVE_PLAY_SPEED = 1.25F;
     public static final float CLIMB_IDLE_TRANSITION = 0.2F;
     public static final float WALL_TRANSFER_IDLE_BRIDGE_DURATION = 0.15F;

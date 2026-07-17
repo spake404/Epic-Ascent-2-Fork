@@ -34,6 +34,7 @@ minecraft {
             property 'forge.logging.markers', 'REGISTRIES'
             property 'forge.logging.console.level', 'info'
             property 'epicascent.climb.debug', 'false'
+            property 'epicascent.climb.leap_debug', 'false'
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
             args '-mixin.config=mixins.epicfight.json'

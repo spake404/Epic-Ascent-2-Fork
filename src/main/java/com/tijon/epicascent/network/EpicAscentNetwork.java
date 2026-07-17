@@ -32,6 +32,14 @@ public final class EpicAscentNetwork {
             DirectLedgeClimbStartS2CPacket::handle,
             Optional.of(NetworkDirection.PLAY_TO_CLIENT)
         );
+        CHANNEL.registerMessage(
+            messageId++,
+            WallMountStartS2CPacket.class,
+            WallMountStartS2CPacket::encode,
+            WallMountStartS2CPacket::decode,
+            WallMountStartS2CPacket::handle,
+            Optional.of(NetworkDirection.PLAY_TO_CLIENT)
+        );
     }
 
     public static void sendDirectLedgeClimbStart(
@@ -43,6 +51,18 @@ public final class EpicAscentNetwork {
         CHANNEL.send(
             PacketDistributor.PLAYER.with(() -> player),
             new DirectLedgeClimbStartS2CPacket(sequence, anchorPos, wallNormal)
+        );
+    }
+
+    public static void sendWallMountStart(
+        ServerPlayer player,
+        int sequence,
+        net.minecraft.world.phys.Vec3 targetPos,
+        net.minecraft.world.phys.Vec3 wallNormal
+    ) {
+        CHANNEL.send(
+            PacketDistributor.PLAYER.with(() -> player),
+            new WallMountStartS2CPacket(sequence, targetPos, wallNormal)
         );
     }
 }

@@ -23,6 +23,18 @@ public final class ClimbActionRuntime {
         startPreparedAction(player, session, action);
     }
 
+    public static void startWallMount(ServerPlayer player, ClimbSession session) {
+        session.beginAction(ClimbActionType.WALL_MOUNT, player.tickCount);
+        EpicAscentNetwork.sendWallMountStart(
+            player,
+            session.action.startedTick,
+            session.mountTargetPos,
+            session.wallNormal
+        );
+        ClimbRuntime.syncNow(player, session);
+        startPreparedAction(player, session, ClimbActionType.WALL_MOUNT);
+    }
+
     public static void startWallTransferLeft(ServerPlayer player, ClimbSession session, WallContact target) {
         session.beginAction(ClimbActionType.WALL_TRANSFER_LEFT, player.tickCount);
         session.action.wallTransferTargetNormal = target.wallNormal();
@@ -71,6 +83,7 @@ public final class ClimbActionRuntime {
 
         if (action == ClimbActionType.WALL_TRANSFER_LEFT
             || action == ClimbActionType.WALL_TRANSFER_RIGHT
+            || action == ClimbActionType.WALL_MOUNT_IDLE_BRIDGE
             || action == ClimbActionType.WALL_TRANSFER_IDLE_BRIDGE
             || action == ClimbActionType.WALL_TRANSFER_RIGHT_IDLE_BRIDGE
             || action == ClimbActionType.LEDGE_DROP_IDLE_BRIDGE
@@ -101,11 +114,6 @@ public final class ClimbActionRuntime {
             return;
         }
 
-        if (session.action.type == ClimbActionType.WALL_MOUNT) {
-            if (ClimbActions.WallMount.tickAction(player, session)) {
-                return;
-            }
-        }
         if (ClimbActions.StepMove.tickAction(player, session)) {
             return;
         }
@@ -150,11 +158,18 @@ public final class ClimbActionRuntime {
         }
 
         ClimbActions.LeapUp.onAnimationBegin(player, session, action);
+        if (action == ClimbActionType.LEAP_UP) {
+            ClimbDebug.logLeapServer("animation_begin", player, session, Float.NaN, 0.0F);
+        }
     }
 
     public static void onAnimationTick(ServerPlayer player, ClimbSession session, ClimbActionType action, float prevElapsed, float elapsed) {
         if (!matches(session, action)) {
             return;
+        }
+
+        if (action == ClimbActionType.LEAP_UP) {
+            ClimbDebug.logLeapServer("animation_tick", player, session, prevElapsed, elapsed);
         }
 
         if (action == ClimbActionType.LEAP_UP
@@ -185,12 +200,43 @@ public final class ClimbActionRuntime {
             return false;
         }
 
+        if (action == ClimbActionType.LEAP_UP) {
+            ClimbDebug.logLeapServer("animation_end", player, session, Float.NaN, Float.NaN);
+        }
+
         finish(player, session, false);
         return true;
     }
 
     public static void finish(ServerPlayer player, ClimbSession session, boolean timeout) {
         ClimbActionType action = session.action.type;
+
+        if (action == ClimbActionType.LEAP_UP) {
+            ClimbDebug.logLeapServer(timeout ? "finish_timeout" : "finish_enter", player, session, Float.NaN, Float.NaN);
+        }
+
+        if (action == ClimbActionType.WALL_MOUNT) {
+            if (!timeout) {
+                ClimbActionRuntime.start(player, session, ClimbActionType.WALL_MOUNT_IDLE_BRIDGE);
+                return;
+            }
+            session.clearAction();
+            ClimbSystem.reset(player, session);
+            return;
+        }
+
+        if (action == ClimbActionType.WALL_MOUNT_IDLE_BRIDGE) {
+            if (!timeout) {
+                session.beginWall(ClimbState.WALL_IDLE);
+                player.setNoGravity(true);
+                player.fallDistance = 0.0F;
+                ClimbSystem.faceWall(player, session.wallNormal, true);
+                return;
+            }
+            session.clearAction();
+            ClimbSystem.reset(player, session);
+            return;
+        }
 
         if (action == ClimbActionType.WALL_TRANSFER_LEFT) {
             if (!timeout && ClimbActions.WallTransferLeft.finish(player, session)) {
@@ -273,6 +319,10 @@ public final class ClimbActionRuntime {
             session.beginWall(ClimbState.WALL_IDLE);
             player.setNoGravity(true);
             player.fallDistance = 0.0F;
+            if (action == ClimbActionType.LEAP_UP) {
+                ClimbDebug.beginLeapReturnWallWindow(player);
+                ClimbDebug.logLeapServer("finish_return_wall", player, session, Float.NaN, Float.NaN);
+            }
             return;
         }
 
@@ -319,6 +369,7 @@ public final class ClimbActionRuntime {
 
     private static boolean shouldLockModelYaw(ClimbActionType action) {
         return action == ClimbActionType.WALL_MOUNT
+            || action == ClimbActionType.WALL_MOUNT_IDLE_BRIDGE
             || action == ClimbActionType.WALL_DISMOUNT
             || action == ClimbActionType.WALL_TRANSFER_IDLE_BRIDGE
             || action == ClimbActionType.WALL_TRANSFER_RIGHT_IDLE_BRIDGE

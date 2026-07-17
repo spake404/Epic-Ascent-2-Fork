@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ClimbRuntime {
     private static final Map<UUID, ClimbSession> SESSIONS = new ConcurrentHashMap<>();
     private static final Map<UUID, SyncDebugState> LAST_SYNC_DEBUG = new ConcurrentHashMap<>();
+    private static final Map<UUID, LeapSyncDebugState> LAST_LEAP_SYNC_DEBUG = new ConcurrentHashMap<>();
     private static final int INPUT_TTL_TICKS = 8;
 
     private ClimbRuntime() {
@@ -70,6 +71,7 @@ public final class ClimbRuntime {
         UUID playerId = player.getUUID();
         ClimbSession session = SESSIONS.remove(playerId);
         LAST_SYNC_DEBUG.remove(playerId);
+        LAST_LEAP_SYNC_DEBUG.remove(playerId);
         if (session != null && session.isClimbControlled()) {
             ClimbSystem.reset(player, session);
         }
@@ -147,6 +149,38 @@ public final class ClimbRuntime {
             ledgeClimbEntryCorrection
         );
         logLedgeDropSync(container, session, modeValue, stateValue);
+        logLeapSync(container, session, modeValue, stateValue);
+    }
+
+    private static void logLeapSync(
+        SkillContainer container,
+        ClimbSession session,
+        ClimbMode modeValue,
+        ClimbState stateValue
+    ) {
+        if (!ClimbDebug.LEAP_ENABLED) {
+            return;
+        }
+        ServerPlayer player = container.getServerExecutor().getOriginal();
+        if (player == null) {
+            return;
+        }
+
+        UUID playerId = player.getUUID();
+        LeapSyncDebugState previous = LAST_LEAP_SYNC_DEBUG.get(playerId);
+        if (session.action.type == ClimbActionType.LEAP_UP) {
+            LeapSyncDebugState current = new LeapSyncDebugState(modeValue, stateValue, session.action.type);
+            if (!current.equals(previous)) {
+                ClimbDebug.logLeapServer("sync_leap_state", player, session, Float.NaN, Float.NaN);
+                LAST_LEAP_SYNC_DEBUG.put(playerId, current);
+            }
+            return;
+        }
+
+        if (previous != null) {
+            ClimbDebug.logLeapServer("sync_exit_leap", player, session, Float.NaN, Float.NaN);
+            LAST_LEAP_SYNC_DEBUG.remove(playerId);
+        }
     }
 
     private static void logLedgeDropSync(
@@ -214,6 +248,13 @@ public final class ClimbRuntime {
         ClimbState state,
         ClimbActionType action,
         boolean ledgeHangIdle
+    ) {
+    }
+
+    private record LeapSyncDebugState(
+        ClimbMode mode,
+        ClimbState state,
+        ClimbActionType action
     ) {
     }
 }

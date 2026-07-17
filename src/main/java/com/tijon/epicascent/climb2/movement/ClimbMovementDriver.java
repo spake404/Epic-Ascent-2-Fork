@@ -32,18 +32,6 @@ public final class ClimbMovementDriver {
         applyVelocity(player, climbVelocity);
     }
 
-    public static void applyMountCorrection(ServerPlayer player, ClimbSession session) {
-        player.setNoGravity(true);
-        player.fallDistance = 0.0F;
-        ClimbSystem.faceWall(player, session.wallNormal);
-
-        WallContact contact = WallContactSolver.findForNormal(player, session.mountTargetPos, session.wallNormal);
-        Vec3 solvedTarget = contact == null ? session.mountTargetPos : contact.anchorPos();
-        session.mountTargetPos = solvedTarget;
-        session.anchorPos = solvedTarget;
-        applyVelocity(player, velocityToward(player.position(), solvedTarget, ClimbMovementProfile.MOUNT_CORRECTION_LIMIT));
-    }
-
     public static boolean applyStepMove(ServerPlayer player, ClimbSession session, ClimbActionType action) {
         StepMovePlan plan = planStepMove(player, session, action);
         if (plan == null) {
@@ -143,15 +131,6 @@ public final class ClimbMovementDriver {
         Vec3 wallRight = ClimbOrientation.wallRightAxis(wallNormal);
         return wallRight.scale((inputX / length) * ClimbMovementProfile.SIDE_SPEED)
             .add(0.0D, (inputY / length) * ClimbMovementProfile.CLIMB_SPEED, 0.0D);
-    }
-
-    private static Vec3 velocityToward(Vec3 current, Vec3 target, double limit) {
-        Vec3 delta = target.subtract(current);
-        return new Vec3(
-            Mth.clamp(delta.x, -limit, limit),
-            Mth.clamp(delta.y, -limit, limit),
-            Mth.clamp(delta.z, -limit, limit)
-        );
     }
 
     private static Vec3 normalDistanceCorrection(Vec3 current, Vec3 anchor, Vec3 wallNormal) {

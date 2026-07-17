@@ -17,9 +17,13 @@ import java.util.function.Supplier;
 final class IdleRootAlignedActionAnimation extends ActionAnimation {
     private final Supplier<AssetAccessor<? extends StaticAnimation>> targetIdle;
     private final Vec3f targetRootOverride;
+    private final boolean interpolateToTargetRoot;
+    private final boolean lockHorizontalToTargetRoot;
     private final float targetBasisDegrees;
     private final float alignStart;
     private final float alignEnd;
+    private volatile StaticAnimation cachedTargetAnimation;
+    private volatile Vec3f cachedTargetRoot;
 
     IdleRootAlignedActionAnimation(
         float transitionTime,
@@ -30,9 +34,58 @@ final class IdleRootAlignedActionAnimation extends ActionAnimation {
         float alignStart,
         float alignEnd
     ) {
+        this(
+            transitionTime,
+            accessor,
+            armature,
+            targetIdle,
+            targetBasisDegrees,
+            alignStart,
+            alignEnd,
+            false,
+            false
+        );
+    }
+
+    IdleRootAlignedActionAnimation(
+        float transitionTime,
+        AnimationManager.AnimationAccessor<? extends ActionAnimation> accessor,
+        AssetAccessor<? extends Armature> armature,
+        Supplier<AssetAccessor<? extends StaticAnimation>> targetIdle,
+        float targetBasisDegrees,
+        float alignStart,
+        float alignEnd,
+        boolean interpolateToTargetRoot
+    ) {
+        this(
+            transitionTime,
+            accessor,
+            armature,
+            targetIdle,
+            targetBasisDegrees,
+            alignStart,
+            alignEnd,
+            interpolateToTargetRoot,
+            false
+        );
+    }
+
+    IdleRootAlignedActionAnimation(
+        float transitionTime,
+        AnimationManager.AnimationAccessor<? extends ActionAnimation> accessor,
+        AssetAccessor<? extends Armature> armature,
+        Supplier<AssetAccessor<? extends StaticAnimation>> targetIdle,
+        float targetBasisDegrees,
+        float alignStart,
+        float alignEnd,
+        boolean interpolateToTargetRoot,
+        boolean lockHorizontalToTargetRoot
+    ) {
         super(transitionTime, accessor, armature);
         this.targetIdle = targetIdle;
         this.targetRootOverride = null;
+        this.interpolateToTargetRoot = interpolateToTargetRoot;
+        this.lockHorizontalToTargetRoot = lockHorizontalToTargetRoot;
         this.targetBasisDegrees = targetBasisDegrees;
         this.alignStart = alignStart;
         this.alignEnd = alignEnd;
@@ -50,6 +103,8 @@ final class IdleRootAlignedActionAnimation extends ActionAnimation {
         super(transitionTime, accessor, armature);
         this.targetIdle = null;
         this.targetRootOverride = targetRootOverride.copy();
+        this.interpolateToTargetRoot = true;
+        this.lockHorizontalToTargetRoot = false;
         this.targetBasisDegrees = targetBasisDegrees;
         this.alignStart = alignStart;
         this.alignEnd = alignEnd;
@@ -64,7 +119,7 @@ final class IdleRootAlignedActionAnimation extends ActionAnimation {
         LivingEntityPatch<?> entitypatch,
         LinkAnimation linkAnimation
     ) {
-        if (targetRootOverride != null) {
+        if (interpolateToTargetRoot) {
             entitypatch.setYRotO(entitypatch.getYRot());
         }
         super.setLinkAnimation(
@@ -90,16 +145,10 @@ final class IdleRootAlignedActionAnimation extends ActionAnimation {
         if (targetRootOverride != null) {
             offset = targetRootOverride.copy();
         } else {
-            AssetAccessor<? extends StaticAnimation> targetAccessor = targetIdle.get();
-            if (targetAccessor == null) {
+            offset = targetRoot();
+            if (offset == null) {
                 return;
             }
-
-            Pose targetPose = targetAccessor.get().getRawPose(0.0F);
-            if (!targetPose.hasTransform("Root")) {
-                return;
-            }
-            offset = targetPose.get("Root").translation().copy();
         }
 
         float duration = Math.max(0.001F, alignEnd - alignStart);
@@ -109,7 +158,12 @@ final class IdleRootAlignedActionAnimation extends ActionAnimation {
             offset.rotateDegree(Vec3f.Y_AXIS, targetBasisDegrees);
         }
         Vec3f rootTranslation = pose.orElseEmpty("Root").translation();
-        if (targetRootOverride != null) {
+        if (lockHorizontalToTargetRoot) {
+            rootTranslation.x = offset.x;
+            rootTranslation.z = offset.z;
+            return;
+        }
+        if (interpolateToTargetRoot) {
             rootTranslation.set(
                 rootTranslation.x + (offset.x - rootTranslation.x) * progress,
                 rootTranslation.y + (offset.y - rootTranslation.y) * progress,
@@ -122,5 +176,34 @@ final class IdleRootAlignedActionAnimation extends ActionAnimation {
                 offset.z * progress
             );
         }
+    }
+
+    private Vec3f targetRoot() {
+        AssetAccessor<? extends StaticAnimation> targetAccessor = targetIdle.get();
+        if (targetAccessor == null) {
+            return null;
+        }
+
+        StaticAnimation targetAnimation = targetAccessor.get();
+        Vec3f targetRoot = cachedTargetRoot;
+        if (targetAnimation != cachedTargetAnimation || targetRoot == null) {
+            targetRoot = cacheTargetRoot(targetAnimation);
+        }
+        return targetRoot == null ? null : targetRoot.copy();
+    }
+
+    private synchronized Vec3f cacheTargetRoot(StaticAnimation targetAnimation) {
+        if (targetAnimation == cachedTargetAnimation && cachedTargetRoot != null) {
+            return cachedTargetRoot;
+        }
+
+        Pose targetPose = targetAnimation.getRawPose(0.0F);
+        if (!targetPose.hasTransform("Root")) {
+            return null;
+        }
+
+        cachedTargetAnimation = targetAnimation;
+        cachedTargetRoot = targetPose.get("Root").translation().copy();
+        return cachedTargetRoot;
     }
 }
