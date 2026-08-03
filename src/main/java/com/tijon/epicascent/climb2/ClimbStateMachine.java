@@ -13,7 +13,11 @@ public final class ClimbStateMachine {
         }
 
         ClimbState previous = session.state;
-        session.mode = next == ClimbState.NONE ? ClimbMode.NONE : ClimbMode.WALL;
+        session.mode = switch (next) {
+            case NONE -> ClimbMode.NONE;
+            case CEILING_IDLE, CEILING_MOVE -> ClimbMode.CEILING;
+            default -> ClimbMode.WALL;
+        };
         session.state = next;
         session.stateTicks = 0;
         session.lostWallTicks = 0;

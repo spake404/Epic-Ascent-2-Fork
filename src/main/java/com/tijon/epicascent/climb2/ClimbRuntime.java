@@ -1,15 +1,14 @@
 package com.tijon.epicascent.climb2;
 
+import com.tijon.epicascent.animation.EpicAscentAnimationConfig;
 import com.tijon.epicascent.climb2.action.ClimbActionType;
 import com.tijon.epicascent.skill.EpicAscentSkillDataKeys;
+import com.tijon.epicascent.skill.EpicAscentSkills;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
-import yesman.epicfight.skill.SkillSlots;
 import yesman.epicfight.skill.SkillContainer;
 import yesman.epicfight.skill.SkillDataKey;
-import yesman.epicfight.world.capabilities.EpicFightCapabilities;
-import yesman.epicfight.world.capabilities.entitypatch.player.ServerPlayerPatch;
 
 import java.util.Map;
 import java.util.Objects;
@@ -86,19 +85,18 @@ public final class ClimbRuntime {
     }
 
     public static void syncNow(ServerPlayer player, ClimbSession session) {
-        ServerPlayerPatch patch = EpicFightCapabilities.getServerPlayerPatch(player);
-        if (patch == null) {
-            return;
-        }
-
-        SkillContainer container = patch.getSkill(SkillSlots.MOVER);
+        SkillContainer container = EpicAscentSkills.wallClimbContainer(player);
         if (container != null) {
             syncAll(container, session);
         }
     }
 
     static void syncAll(SkillContainer container, ClimbSession session) {
-        boolean hasWallData = session.mode == ClimbMode.WALL || session.mode == ClimbMode.ACTION;
+        boolean hasWallData = session.mode == ClimbMode.WALL
+            || session.mode == ClimbMode.ACTION
+            || session.staminaFallFacingWall;
+        boolean hasCeilingData = session.mode == ClimbMode.CEILING
+            || session.action.type == ClimbActionType.TRANSFER_TO_HANG;
         ClimbMode modeValue = session.mode == null ? ClimbMode.NONE : session.mode;
         ClimbState stateValue = session.state == null ? ClimbState.NONE : session.state;
         syncIfChanged(container, EpicAscentSkillDataKeys.WALL_CLIMBING.get(), modeValue != ClimbMode.NONE);
@@ -120,8 +118,44 @@ public final class ClimbRuntime {
             EpicAscentSkillDataKeys.WALL_TRANSFER_TARGET_NORMAL.get(),
             wallTransferTargetNormal
         );
-        syncIfChanged(container, EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get(), hasWallData ? session.wallNormal : Vec3.ZERO);
+        Vec3 syncedWallNormal = session.staminaFallFacingWall
+            ? session.staminaFallWallNormal
+            : hasWallData ? session.wallNormal : Vec3.ZERO;
+        syncIfChanged(container, EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get(), syncedWallNormal);
+        syncIfChanged(
+            container,
+            EpicAscentSkillDataKeys.STAMINA_FALL_FACING_WALL.get(),
+            session.staminaFallFacingWall
+        );
         syncIfChanged(container, EpicAscentSkillDataKeys.CLIMB_ANCHOR_POS.get(), hasWallData ? session.anchorPos : Vec3.ZERO);
+        Vec3 ceilingNormal = session.mode == ClimbMode.CEILING
+            ? session.ceilingNormal
+            : session.action.type == ClimbActionType.TRANSFER_TO_HANG ? new Vec3(0.0D, -1.0D, 0.0D) : Vec3.ZERO;
+        Vec3 ceilingAnchor = session.mode == ClimbMode.CEILING
+            ? session.ceilingAnchorPos
+            : session.action.type == ClimbActionType.TRANSFER_TO_HANG
+                ? session.action.transferHangTargetAnchor
+                : Vec3.ZERO;
+        Vec3 ceilingMoveDirection = session.mode == ClimbMode.CEILING
+            ? session.ceilingMoveDirection
+            : session.action.type == ClimbActionType.TRANSFER_TO_HANG
+                ? session.action.transferHangMoveDirection
+                : Vec3.ZERO;
+        syncIfChanged(container, EpicAscentSkillDataKeys.CEILING_NORMAL.get(), hasCeilingData ? ceilingNormal : Vec3.ZERO);
+        syncIfChanged(container, EpicAscentSkillDataKeys.CEILING_ANCHOR_POS.get(), hasCeilingData ? ceilingAnchor : Vec3.ZERO);
+        syncIfChanged(
+            container,
+            EpicAscentSkillDataKeys.CEILING_MOVE_DIRECTION.get(),
+            hasCeilingData ? ceilingMoveDirection : Vec3.ZERO
+        );
+        float transferHangRootHeightOffset = session.action.type == ClimbActionType.TRANSFER_TO_HANG
+            ? session.action.transferHangRootHeightOffset
+            : EpicAscentAnimationConfig.TRANSFER_TO_HANG_ROOT_HEIGHT_OFFSET;
+        syncIfChanged(
+            container,
+            EpicAscentSkillDataKeys.TRANSFER_HANG_ROOT_HEIGHT_OFFSET.get(),
+            transferHangRootHeightOffset
+        );
         boolean ledgeDropPullActive = session.action.type == ClimbActionType.LEDGE_DROP_DOWN
             && session.action.ledgeDropContactLocked
             && !session.action.ledgeDropPullComplete;
@@ -238,8 +272,18 @@ public final class ClimbRuntime {
     private static void readSkillInput(SkillContainer container, ClimbSession session, int tickCount) {
         float inputX = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_INPUT_X.get());
         float inputY = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_INPUT_Y.get());
+        float inputCameraYaw = container.getDataManager().getDataValue(
+            EpicAscentSkillDataKeys.CLIMB_INPUT_CAMERA_YAW.get()
+        );
+        boolean spiderClimbPriorityInput = container.getDataManager().getDataValue(
+            EpicAscentSkillDataKeys.SPIDER_CLIMB_PRIORITY_INPUT.get()
+        );
         session.inputX = Mth.clamp(inputX, -1.0F, 1.0F);
         session.inputY = Mth.clamp(inputY, -1.0F, 1.0F);
+        session.inputCameraYaw = Float.isFinite(inputCameraYaw)
+            ? Mth.wrapDegrees(inputCameraYaw)
+            : Float.NaN;
+        session.spiderClimbPriorityInput = spiderClimbPriorityInput;
         session.inputExpiresAtTick = tickCount + INPUT_TTL_TICKS;
     }
 

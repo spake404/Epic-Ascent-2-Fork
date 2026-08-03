@@ -71,7 +71,7 @@ public final class ClientClimbPrediction {
                 Mth.clamp(delta.y, -limit, limit),
                 Mth.clamp(delta.z, -limit, limit)
             ));
-        } else if (mode == ClimbMovementControlMode.DISCRETE_STEP || (mode == ClimbMovementControlMode.CLEAR && actionChanged)) {
+        } else if (mode == ClimbMovementControlMode.CLEAR && actionChanged) {
             mc.player.setDeltaMovement(Vec3.ZERO);
         }
     }
@@ -127,6 +127,27 @@ public final class ClientClimbPrediction {
             wallNormal
         );
         mc.player.setDeltaMovement(alongWall.add(normalCorrection));
+    }
+
+    public static void applyCeilingMotion(float inputX, float inputY) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            return;
+        }
+
+        double x = Math.abs(inputX) < 0.15F ? 0.0D : inputX;
+        double y = Math.abs(inputY) < 0.15F ? 0.0D : inputY;
+        Vec3 direction = ClimbOrientation.ceilingInputWorldVector(mc.player.getYRot(), x, y);
+        Vec3 horizontal = direction.scale(ClimbMovementProfile.CEILING_SPEED);
+        Vec3 anchor = ClientClimbStateTracker.ceilingAnchorPos();
+        double vertical = anchor.lengthSqr() < 1.0E-6D
+            ? 0.0D
+            : Mth.clamp(
+                anchor.y - mc.player.getY(),
+                -ClimbMovementProfile.CEILING_CORRECTION_LIMIT,
+                ClimbMovementProfile.CEILING_CORRECTION_LIMIT
+            );
+        mc.player.setDeltaMovement(horizontal.add(0.0D, vertical, 0.0D));
     }
 
     private static void clearInput(Input input) {

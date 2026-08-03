@@ -13,7 +13,9 @@ public enum EpicAscentLivingMotions implements LivingMotion {
     CLIMB_UP_LEFT,
     CLIMB_UP_RIGHT,
     CLIMB_DOWN_LEFT,
-    CLIMB_DOWN_RIGHT;
+    CLIMB_DOWN_RIGHT,
+    MONKEYBARS,
+    MONKEYBARS_IDLE;
 
     private final int id;
 

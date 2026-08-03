@@ -42,6 +42,55 @@ final class EpicAscentAnimationFactory {
         return animation;
     }
 
+    // Plain one-shot playback while stamina_recover is still being previewed.
+    // It will get a proper action-animation factory once wired into the climb system.
+    static StaticAnimation staminaTestAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        StaticAnimation animation = new StaticAnimation(0.05F, false, accessor, EPIC_ASCENT_BIPED);
+        animation.newTimePair(0.0F, Float.MAX_VALUE)
+            .addState(EntityState.TURNING_LOCKED, true);
+        return animation;
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation staminaSlipActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        ActionAnimation animation = new RootRebasedActionAnimation(
+            0.05F,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED,
+            () -> EpicAscentAnimations.STAMINA_SLIP,
+            new Vec3f(
+                0.0F,
+                EpicAscentAnimationConfig.STAMINA_SLIP_ROOT_VISUAL_OFFSET_Y,
+                EpicAscentAnimationConfig.STAMINA_SLIP_ROOT_VISUAL_OFFSET_Z
+            ),
+            EpicAscentAnimationConfig.STAMINA_SLIP_ROOT_ENTRY_BLEND_DURATION
+        );
+        ClimbActions.StaminaSlip.configureAnimation(animation);
+        animation.newTimePair(0.0F, Float.MAX_VALUE)
+            .addState(EntityState.TURNING_LOCKED, true);
+        return ClimbActionController.attach(animation, ClimbActionType.STAMINA_SLIP);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation staminaFallActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        ActionAnimation animation = new RootRebasedActionAnimation(
+            0.05F,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED,
+            () -> EpicAscentAnimations.STAMINA_FALL,
+            new Vec3f(
+                0.0F,
+                EpicAscentAnimationConfig.STAMINA_SLIP_ROOT_VISUAL_OFFSET_Y,
+                EpicAscentAnimationConfig.STAMINA_SLIP_ROOT_VISUAL_OFFSET_Z
+            ),
+            EpicAscentAnimationConfig.STAMINA_FALL_ROOT_ENTRY_BLEND_DURATION
+        );
+        ClimbActions.StaminaFall.configureAnimation(animation);
+        animation.newTimePair(0.0F, Float.MAX_VALUE)
+            .addState(EntityState.TURNING_LOCKED, true);
+        return ClimbActionController.attach(animation, ClimbActionType.STAMINA_FALL);
+    }
+
     static StaticAnimation ledgeHangIdleAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
         StaticAnimation animation = new RootLockedTransitionAnimation(
             EpicAscentAnimationConfig.LEDGE_HANG_IDLE_TRANSITION,
@@ -77,6 +126,64 @@ final class EpicAscentAnimationFactory {
         return animation;
     }
 
+    static StaticAnimation monkeybarsLoopAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        return configuredMonkeybarsLoopAnim(accessor);
+    }
+
+    static StaticAnimation monkeybarsReversedLoopAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        return configuredMonkeybarsLoopAnim(accessor);
+    }
+
+    private static StaticAnimation configuredMonkeybarsLoopAnim(
+        AnimationManager.AnimationAccessor<StaticAnimation> accessor
+    ) {
+        StaticAnimation animation = loopAnim(accessor, 0.10F);
+        animation.addProperty(AnimationProperty.StaticAnimationProperty.FIXED_HEAD_ROTATION, true);
+        animation.addProperty(
+            AnimationProperty.StaticAnimationProperty.PLAY_SPEED_MODIFIER,
+            (self, entitypatch, speed, prevElapsed, elapsed) -> speed * EpicAscentAnimationConfig.MONKEYBARS_PLAY_SPEED
+        );
+        animation.addProperty(
+            AnimationProperty.StaticAnimationProperty.POSE_MODIFIER,
+            (self, pose, entitypatch, time, partialTicks) -> {
+                pose.orElseEmpty("Root").translation().set(
+                    EpicAscentAnimationConfig.MONKEYBARS_ROOT_BASE_X,
+                    EpicAscentAnimationConfig.MONKEYBARS_ROOT_BASE_Y,
+                    EpicAscentAnimationConfig.MONKEYBARS_ROOT_BASE_Z
+                );
+                applyLimitedHeadLook(
+                    pose,
+                    entitypatch,
+                    partialTicks,
+                    EpicAscentAnimationConfig.CEILING_HEAD_YAW_LIMIT
+                );
+            }
+        );
+        return animation;
+    }
+
+    static StaticAnimation ceilingHangIdleAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        StaticAnimation animation = loopAnim(accessor, EpicAscentAnimationConfig.CEILING_HANG_IDLE_TRANSITION);
+        animation.addProperty(AnimationProperty.StaticAnimationProperty.FIXED_HEAD_ROTATION, true);
+        animation.addProperty(
+            AnimationProperty.StaticAnimationProperty.POSE_MODIFIER,
+            (self, pose, entitypatch, time, partialTicks) -> {
+                pose.orElseEmpty("Root").translation().set(
+                    EpicAscentAnimationConfig.CEILING_HANG_IDLE_ROOT_BASE_X,
+                    EpicAscentAnimationConfig.CEILING_HANG_IDLE_ROOT_BASE_Y,
+                    EpicAscentAnimationConfig.CEILING_HANG_IDLE_ROOT_BASE_Z
+                );
+                applyLimitedHeadLook(
+                    pose,
+                    entitypatch,
+                    partialTicks,
+                    EpicAscentAnimationConfig.CEILING_HEAD_YAW_LIMIT
+                );
+            }
+        );
+        return animation;
+    }
+
     static StaticAnimation climbIdleAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
         return climbLookLimitedLoopAnim(accessor, EpicAscentAnimationConfig.CLIMB_IDLE_TRANSITION);
     }
@@ -106,11 +213,21 @@ final class EpicAscentAnimationFactory {
         animation.addProperty(AnimationProperty.StaticAnimationProperty.FIXED_HEAD_ROTATION, true);
         animation.addProperty(
             AnimationProperty.StaticAnimationProperty.POSE_MODIFIER,
-            (self, pose, entitypatch, time, partialTicks) -> applyLimitedHeadLook(pose, entitypatch, partialTicks)
+            (self, pose, entitypatch, time, partialTicks) -> applyLimitedHeadLook(
+                pose,
+                entitypatch,
+                partialTicks,
+                EpicAscentAnimationConfig.CLIMB_HEAD_YAW_LIMIT
+            )
         );
     }
 
-    private static void applyLimitedHeadLook(Pose pose, yesman.epicfight.world.capabilities.entitypatch.LivingEntityPatch<?> entitypatch, float partialTicks) {
+    private static void applyLimitedHeadLook(
+        Pose pose,
+        yesman.epicfight.world.capabilities.entitypatch.LivingEntityPatch<?> entitypatch,
+        float partialTicks,
+        float yawLimit
+    ) {
         if (!pose.hasTransform("Head") || !entitypatch.getArmature().hasJoint("Head")) {
             return;
         }
@@ -120,8 +237,8 @@ final class EpicAscentAnimationFactory {
         float currentYaw = Mth.wrapDegrees(entitypatch.getYRot() - entity.yHeadRot);
         float yaw = Mth.clamp(
             Mth.rotLerp(partialTicks, previousYaw, currentYaw),
-            -EpicAscentAnimationConfig.CLIMB_HEAD_YAW_LIMIT,
-            EpicAscentAnimationConfig.CLIMB_HEAD_YAW_LIMIT
+            -yawLimit,
+            yawLimit
         );
         float pitch = -Mth.lerp(partialTicks, entity.xRotO, entity.getXRot());
 
@@ -134,19 +251,6 @@ final class EpicAscentAnimationFactory {
         Vec3f yawAxis = OpenMatrix4f.transform3v(inverseHeadTransform, Vec3f.Y_AXIS, null);
         OpenMatrix4f headRotation = OpenMatrix4f.createRotatorDeg(yaw, yawAxis).rotateDeg(pitch, pitchAxis);
         pose.orElseEmpty("Head").frontResult(JointTransform.fromMatrix(headRotation), OpenMatrix4f::mul);
-    }
-
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    static ActionAnimation stepActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor, ClimbActionType action) {
-        ActionAnimation animation = new ActionAnimation(0.05F, (AnimationManager.AnimationAccessor) accessor, EPIC_ASCENT_BIPED);
-        addControlledActionProperties(animation);
-        animation.addProperty(ActionAnimationProperty.COORD_GET, (self, entitypatch, coord, prevElapsed, elapsed) -> new Vec3f());
-        animation.addProperty(
-            AnimationProperty.StaticAnimationProperty.PLAY_SPEED_MODIFIER,
-            (self, entitypatch, speed, prevElapsed, elapsed) -> speed * EpicAscentAnimationConfig.STEP_PLAY_SPEED
-        );
-        ClimbActionController.attachStepMoveEvent(animation, action, EpicAscentAnimationConfig.STEP_MOVE_EVENT_TIME);
-        return ClimbActionController.attach(animation, action);
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -189,6 +293,24 @@ final class EpicAscentAnimationFactory {
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation jumpWallMountActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        ActionAnimation animation = new IdleRootAlignedActionAnimation(
+            0.05F,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED,
+            () -> EpicAscentAnimations.CLIMB_IDLE,
+            0.0F,
+            EpicAscentAnimationConfig.JUMP_WALL_MOUNT_ROOT_ALIGN_START,
+            EpicAscentAnimationConfig.JUMP_WALL_MOUNT_ANIMATION_DURATION,
+            true,
+            true,
+            true
+        );
+        ClimbActions.WallMount.configureJumpAnimation(animation);
+        return ClimbActionController.attach(animation, ClimbActionType.JUMP_WALL_MOUNT);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
     static ActionAnimation wallMountIdleBridgeAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
         WallMountIdleBridgeAnimation animation = new WallMountIdleBridgeAnimation(
             EpicAscentAnimationConfig.WALL_MOUNT_IDLE_BRIDGE_DURATION,
@@ -224,6 +346,50 @@ final class EpicAscentAnimationFactory {
         );
         ClimbActions.LeapUp.configureAnimation(animation);
         return ClimbActionController.attach(animation, ClimbActionType.LEAP_UP);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation backLeapActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        ActionAnimation animation = new IdleRootAlignedActionAnimation(
+            0.05F,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED,
+            () -> EpicAscentAnimations.CLIMB_IDLE,
+            0.0F,
+            EpicAscentAnimationConfig.BACK_LEAP_IDLE_ALIGN_START,
+            EpicAscentAnimationConfig.BACK_LEAP_ANIMATION_DURATION,
+            true,
+            true,
+            false,
+            new Vec3f(0.0F, 0.0F, EpicAscentAnimationConfig.BACK_LEAP_WALL_VISUAL_OFFSET),
+            true
+        );
+        ClimbActions.BackLeap.configureAnimation(animation);
+        return ClimbActionController.attach(animation, ClimbActionType.BACK_LEAP);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static ActionAnimation transferToHangActionAnim(AnimationManager.AnimationAccessor<StaticAnimation> accessor) {
+        ActionAnimation animation = new IdleRootAlignedActionAnimation(
+            0.05F,
+            (AnimationManager.AnimationAccessor) accessor,
+            EPIC_ASCENT_BIPED,
+            new Vec3f(
+                EpicAscentAnimationConfig.CEILING_HANG_IDLE_ROOT_BASE_X,
+                EpicAscentAnimationConfig.CEILING_HANG_IDLE_ROOT_BASE_Y,
+                EpicAscentAnimationConfig.CEILING_HANG_IDLE_ROOT_BASE_Z
+            ),
+            0.0F,
+            EpicAscentAnimationConfig.TRANSFER_TO_HANG_IDLE_ALIGN_START,
+            EpicAscentAnimationConfig.TRANSFER_TO_HANG_ANIMATION_DURATION,
+            new Vec3f(),
+            true,
+            ClimbActions.TransferToHang::rootVisualHeightOffset,
+            EpicAscentAnimationConfig.TRANSFER_TO_HANG_ROOT_FADE_IN_START,
+            EpicAscentAnimationConfig.TRANSFER_TO_HANG_ROOT_FADE_IN_END
+        );
+        ClimbActions.TransferToHang.configureAnimation(animation);
+        return ClimbActionController.attach(animation, ClimbActionType.TRANSFER_TO_HANG);
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

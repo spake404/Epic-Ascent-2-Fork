@@ -1,6 +1,7 @@
 package com.tijon.epicascent.client;
 
 import com.tijon.epicascent.TijonsEpicAscentMod;
+import com.tijon.epicascent.animation.EpicAscentAnimationConfig;
 import com.tijon.epicascent.climb2.ClimbDebug;
 import com.tijon.epicascent.climb2.ClimbOrientation;
 import com.tijon.epicascent.climb2.ClimbMode;
@@ -11,7 +12,6 @@ import com.tijon.epicascent.skill.EpicAscentSkills;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 import yesman.epicfight.skill.SkillContainer;
-import yesman.epicfight.skill.SkillSlots;
 import yesman.epicfight.client.world.capabilites.entitypatch.player.LocalPlayerPatch;
 import yesman.epicfight.world.capabilities.EpicFightCapabilities;
 
@@ -24,8 +24,12 @@ public final class ClientClimbStateTracker {
     private static ClimbState state = ClimbState.NONE;
     private static ClimbActionType action = ClimbActionType.NONE;
     private static Vec3 wallNormal = Vec3.ZERO;
+    private static boolean staminaFallFacingWall;
     private static Vec3 wallTransferTargetNormal = Vec3.ZERO;
     private static Vec3 anchorPos = Vec3.ZERO;
+    private static Vec3 ceilingNormal = Vec3.ZERO;
+    private static Vec3 ceilingAnchorPos = Vec3.ZERO;
+    private static Vec3 ceilingMoveDirection = Vec3.ZERO;
     private static boolean ledgeDropPullActive;
     private static boolean ledgeDropPending;
     private static Vec3 ledgeDropPullStartPos = Vec3.ZERO;
@@ -53,8 +57,8 @@ public final class ClientClimbStateTracker {
             return;
         }
 
-        SkillContainer container = patch.getSkill(SkillSlots.MOVER);
-        if (container == null || EpicAscentSkills.WALL_CLIMB == null || !container.hasSkill(EpicAscentSkills.WALL_CLIMB)) {
+        SkillContainer container = EpicAscentSkills.wallClimbContainer(patch);
+        if (container == null) {
             clear();
             return;
         }
@@ -89,8 +93,17 @@ public final class ClientClimbStateTracker {
             wallTransferTargetNormal = newWallTransferTargetNormal;
         }
         dismounting = state == ClimbState.DETACH;
+        boolean previousStaminaFallFacingWall = staminaFallFacingWall;
+        staminaFallFacingWall = container.getDataManager().getDataValue(
+            EpicAscentSkillDataKeys.STAMINA_FALL_FACING_WALL.get()
+        );
         wallNormal = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get());
         anchorPos = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_ANCHOR_POS.get());
+        ceilingNormal = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CEILING_NORMAL.get());
+        ceilingAnchorPos = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CEILING_ANCHOR_POS.get());
+        ceilingMoveDirection = container.getDataManager().getDataValue(
+            EpicAscentSkillDataKeys.CEILING_MOVE_DIRECTION.get()
+        );
         ledgeDropPullActive = container.getDataManager().getDataValue(
             EpicAscentSkillDataKeys.LEDGE_DROP_PULL_ACTIVE.get()
         );
@@ -100,6 +113,16 @@ public final class ClientClimbStateTracker {
         ledgeClimbEntryCorrection = container.getDataManager().getDataValue(
             EpicAscentSkillDataKeys.LEDGE_CLIMB_ENTRY_CORRECTION.get()
         );
+        if (ClimbDebug.ENABLED && previousStaminaFallFacingWall != staminaFallFacingWall) {
+            TijonsEpicAscentMod.LOGGER.debug(
+                "[epicascent:stamina_fall_facing] side=client enabled={} tick={} wallNormal={} playerYaw={} modelYaw={}",
+                staminaFallFacingWall,
+                mc.player.tickCount,
+                wallNormal,
+                mc.player.getYRot(),
+                patch.getYRot()
+            );
+        }
         updateLeapDebugWindow(mc, previousMode, previousState, previousAction);
         if ((wallTransferBridge || newLedgeDropPending || enteringLedgeDrop || enteringLedgeHangIdle)
             && wallNormal.lengthSqr() >= 1.0E-6D) {
@@ -158,8 +181,12 @@ public final class ClientClimbStateTracker {
         state = ClimbState.NONE;
         action = ClimbActionType.NONE;
         wallNormal = Vec3.ZERO;
+        staminaFallFacingWall = false;
         wallTransferTargetNormal = Vec3.ZERO;
         anchorPos = Vec3.ZERO;
+        ceilingNormal = Vec3.ZERO;
+        ceilingAnchorPos = Vec3.ZERO;
+        ceilingMoveDirection = Vec3.ZERO;
         ledgeDropPullActive = false;
         ledgeDropPending = false;
         ledgeDropPullStartPos = Vec3.ZERO;
@@ -223,7 +250,9 @@ public final class ClientClimbStateTracker {
             return;
         }
 
-        if (mode == ClimbMode.NONE || wallNormal.lengthSqr() < 1.0E-6D) {
+        boolean ceilingMode = mode == ClimbMode.CEILING;
+        Vec3 facingDirection = ceilingMode ? ceilingMoveDirection : wallNormal;
+        if ((!staminaFallFacingWall && mode == ClimbMode.NONE) || facingDirection.lengthSqr() < 1.0E-6D) {
             if (modelYawLocked) {
                 patch.disableModelYRot(false);
                 modelYawLocked = false;
@@ -244,7 +273,12 @@ public final class ClientClimbStateTracker {
             facingNormal = wallTransferFacingNormal();
         }
 
-        float targetYaw = ClimbOrientation.modelYawFacingWall(facingNormal);
+        float targetYaw = ceilingMode
+            ? ClimbOrientation.modelYawFacingDirection(
+                ceilingMoveDirection,
+                EpicAscentAnimationConfig.MONKEYBARS_FACING_OFFSET_DEGREES
+            )
+            : ClimbOrientation.modelYawFacingWall(facingNormal);
         boolean logFacing = ClimbDebug.ENABLED && (wallTransferAction || wallTransferDebugTicks > 0);
         float modelYawO = logFacing ? patch.getYRotO() : 0.0F;
         float modelYaw = logFacing ? patch.getYRot() : 0.0F;
@@ -309,6 +343,10 @@ public final class ClientClimbStateTracker {
         return mode == ClimbMode.WALL;
     }
 
+    public static boolean isCeilingMode() {
+        return mode == ClimbMode.CEILING;
+    }
+
     public static boolean isActionMode() {
         return mode == ClimbMode.ACTION;
     }
@@ -339,6 +377,18 @@ public final class ClientClimbStateTracker {
 
     public static Vec3 anchorPos() {
         return anchorPos;
+    }
+
+    public static Vec3 ceilingNormal() {
+        return ceilingNormal;
+    }
+
+    public static Vec3 ceilingAnchorPos() {
+        return ceilingAnchorPos;
+    }
+
+    public static Vec3 ceilingMoveDirection() {
+        return ceilingMoveDirection;
     }
 
     public static boolean isLedgeDropPullActive() {

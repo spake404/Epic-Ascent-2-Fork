@@ -2,6 +2,8 @@ package com.tijon.epicascent.client;
 
 import com.tijon.epicascent.TijonsEpicAscentMod;
 import com.tijon.epicascent.climb2.ClimbDebug;
+import com.tijon.epicascent.climb2.ClimbState;
+import com.tijon.epicascent.compat.wom.client.WomSpiderClimbClientCompat;
 import com.tijon.epicascent.skill.EpicAscentSkillDataKeys;
 import com.tijon.epicascent.skill.EpicAscentSkills;
 import com.tijon.epicascent.skill.WallClimbSkill;
@@ -9,7 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
 import yesman.epicfight.skill.SkillContainer;
-import yesman.epicfight.skill.SkillSlots;
+import yesman.epicfight.skill.SkillSlot;
 import yesman.epicfight.client.world.capabilites.entitypatch.player.LocalPlayerPatch;
 import yesman.epicfight.world.capabilities.EpicFightCapabilities;
 import yesman.epicfight.world.entity.eventlistener.MovementInputEvent;
@@ -21,10 +23,18 @@ public final class ClientClimbInputBridge {
     private static UUID registeredPlayerId;
     private static LocalPlayerPatch registeredPatch;
     private static SkillContainer activeContainer;
+    private static LocalPlayerPatch pendingPatch;
+    private static SkillContainer pendingContainer;
+    private static boolean registrationPending;
+    private static boolean unregistrationPending;
     private static float currentInputX;
     private static float currentInputY;
+    private static float currentCameraYaw;
+    private static boolean currentSpiderClimbPriorityInput;
     private static float lastSyncedInputX = Float.NaN;
     private static float lastSyncedInputY = Float.NaN;
+    private static float lastSyncedCameraYaw = Float.NaN;
+    private static Boolean lastSyncedSpiderClimbPriorityInput;
 
     private ClientClimbInputBridge() {
     }
@@ -33,25 +43,27 @@ public final class ClientClimbInputBridge {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null) {
-            registeredPlayerId = null;
-            registeredPatch = null;
-            currentInputX = 0.0F;
-            currentInputY = 0.0F;
+            requestUnregistration();
+            processRegistrationRequests();
             return;
         }
 
         LocalPlayerPatch patch = EpicFightCapabilities.getLocalPlayerPatch(player);
         if (patch == null) {
+            requestUnregistration();
+            processRegistrationRequests();
             return;
         }
 
-        SkillContainer mover = patch.getSkill(SkillSlots.MOVER);
-        if (mover == null || EpicAscentSkills.WALL_CLIMB == null || !mover.hasSkill(EpicAscentSkills.WALL_CLIMB)) {
-            unregisterCurrent();
+        SkillContainer container = EpicAscentSkills.wallClimbContainer(patch);
+        if (container == null) {
+            requestUnregistration();
+            processRegistrationRequests();
             return;
         }
 
-        register(patch, mover);
+        requestRegistration(patch, container);
+        processRegistrationRequests();
     }
 
     public static void registerFromSkill(SkillContainer container) {
@@ -64,12 +76,49 @@ public final class ClientClimbInputBridge {
             return;
         }
 
-        register(patch, container);
+        requestRegistration(patch, container);
     }
 
     public static void unregisterFromSkill(SkillContainer container) {
-        if (container != null && container == activeContainer) {
+        if (container == null) {
+            return;
+        }
+        if (container == pendingContainer
+            || (container == activeContainer && !registrationPending)) {
+            requestUnregistration();
+        }
+    }
+
+    private static void requestRegistration(LocalPlayerPatch patch, SkillContainer container) {
+        pendingPatch = patch;
+        pendingContainer = container;
+        registrationPending = true;
+        unregistrationPending = false;
+    }
+
+    private static void requestUnregistration() {
+        pendingPatch = null;
+        pendingContainer = null;
+        registrationPending = false;
+        unregistrationPending = true;
+    }
+
+    private static void processRegistrationRequests() {
+        if (unregistrationPending) {
             unregisterCurrent();
+            unregistrationPending = false;
+        }
+        if (!registrationPending) {
+            return;
+        }
+
+        LocalPlayerPatch patch = pendingPatch;
+        SkillContainer container = pendingContainer;
+        pendingPatch = null;
+        pendingContainer = null;
+        registrationPending = false;
+        if (patch != null && container != null) {
+            register(patch, container);
         }
     }
 
@@ -88,8 +137,11 @@ public final class ClientClimbInputBridge {
         registeredPlayerId = playerId;
         registeredPatch = patch;
         activeContainer = container;
+        currentSpiderClimbPriorityInput = false;
         lastSyncedInputX = Float.NaN;
         lastSyncedInputY = Float.NaN;
+        lastSyncedCameraYaw = Float.NaN;
+        lastSyncedSpiderClimbPriorityInput = null;
         if (ClimbDebug.ENABLED) {
             TijonsEpicAscentMod.LOGGER.debug("[epicascent:climb2] registered Epic Fight movement input listener");
         }
@@ -104,8 +156,12 @@ public final class ClientClimbInputBridge {
         activeContainer = null;
         currentInputX = 0.0F;
         currentInputY = 0.0F;
+        currentCameraYaw = 0.0F;
+        currentSpiderClimbPriorityInput = false;
         lastSyncedInputX = Float.NaN;
         lastSyncedInputY = Float.NaN;
+        lastSyncedCameraYaw = Float.NaN;
+        lastSyncedSpiderClimbPriorityInput = null;
     }
 
     public static float currentInputX() {
@@ -120,6 +176,10 @@ public final class ClientClimbInputBridge {
         return activeContainer != null;
     }
 
+    public static SkillSlot activeSkillSlot() {
+        return activeContainer == null ? null : activeContainer.getSlot();
+    }
+
     public static float[] readVanillaInput() {
         return ClientClimbInputSampler.readVanillaInput();
     }
@@ -127,18 +187,24 @@ public final class ClientClimbInputBridge {
     public static void syncInput(float inputX, float inputY) {
         currentInputX = inputX;
         currentInputY = inputY;
+        currentCameraYaw = readCameraYaw();
         syncClientInputSkillData();
     }
 
     private static void onMovementInput(MovementInputEvent event) {
-        ensureRegistered();
-
         boolean climbControlled = ClientClimbStateTracker.isLatched();
         boolean wallMode = ClientClimbStateTracker.isWallMode();
+        boolean ceilingMode = ClientClimbStateTracker.isCeilingMode();
         Input input = event.getMovementInput();
         float[] sampled = ClientClimbInputSampler.sampleEventInput(input);
         currentInputX = sampled[0];
         currentInputY = sampled[1];
+        currentCameraYaw = readCameraYaw();
+        currentSpiderClimbPriorityInput = WomSpiderClimbClientCompat.shouldYieldToSpiderClimb(event);
+        boolean spiderHandoffRequested = wallMode
+            && currentSpiderClimbPriorityInput
+            && (ClientClimbStateTracker.state() == ClimbState.WALL_IDLE
+                || ClientClimbStateTracker.state() == ClimbState.WALL_MOVE);
 
         if (!climbControlled) {
             syncClientInputSkillData();
@@ -148,14 +214,22 @@ public final class ClientClimbInputBridge {
         if (event.getPlayerPatch().isVanillaMode()) {
             event.getPlayerPatch().toEpicFightMode(true);
         }
+        if (spiderHandoffRequested) {
+            syncClientInputSkillData();
+            return;
+        }
         ClientClimbPrediction.suppressVanillaInput(input);
-        if (!wallMode) {
+        if (!wallMode && !ceilingMode) {
             syncClientInputSkillData();
             return;
         }
 
         if (!event.getPlayerPatch().getEntityState().inaction()) {
-            ClientClimbPrediction.applyWallMotion(currentInputX, currentInputY);
+            if (ceilingMode) {
+                ClientClimbPrediction.applyCeilingMotion(currentInputX, currentInputY);
+            } else {
+                ClientClimbPrediction.applyWallMotion(currentInputX, currentInputY);
+            }
         }
         syncClientInputSkillData();
     }
@@ -170,6 +244,23 @@ public final class ClientClimbInputBridge {
             return;
         }
 
+        if (lastSyncedSpiderClimbPriorityInput == null
+            || lastSyncedSpiderClimbPriorityInput.booleanValue() != currentSpiderClimbPriorityInput) {
+            container.getDataManager().setDataSync(
+                EpicAscentSkillDataKeys.SPIDER_CLIMB_PRIORITY_INPUT.get(),
+                currentSpiderClimbPriorityInput
+            );
+            lastSyncedSpiderClimbPriorityInput = currentSpiderClimbPriorityInput;
+        }
+
+        if (Math.abs(currentInputX) + Math.abs(currentInputY) > 0.001F
+            && Float.compare(lastSyncedCameraYaw, currentCameraYaw) != 0) {
+            container.getDataManager().setDataSync(
+                EpicAscentSkillDataKeys.CLIMB_INPUT_CAMERA_YAW.get(),
+                currentCameraYaw
+            );
+            lastSyncedCameraYaw = currentCameraYaw;
+        }
         if (Float.compare(lastSyncedInputX, currentInputX) != 0) {
             container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_INPUT_X.get(), currentInputX);
             lastSyncedInputX = currentInputX;
@@ -178,6 +269,11 @@ public final class ClientClimbInputBridge {
             container.getDataManager().setDataSync(EpicAscentSkillDataKeys.CLIMB_INPUT_Y.get(), currentInputY);
             lastSyncedInputY = currentInputY;
         }
+    }
+
+    private static float readCameraYaw() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player == null ? 0.0F : mc.gameRenderer.getMainCamera().getYRot();
     }
 
 }

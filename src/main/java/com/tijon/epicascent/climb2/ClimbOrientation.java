@@ -13,6 +13,14 @@ public final class ClimbOrientation {
         return directionToWall == null ? 0.0F : yawForHorizontalVector(Vec3.atLowerCornerOf(directionToWall.getNormal()));
     }
 
+    public static float modelYawFacingDirection(Vec3 direction) {
+        return yawForHorizontalVector(direction);
+    }
+
+    public static float modelYawFacingDirection(Vec3 direction, float yawOffsetDegrees) {
+        return Mth.wrapDegrees(yawForHorizontalVector(direction) + yawOffsetDegrees);
+    }
+
     public static Direction normalDirection(Vec3 wallNormal) {
         Vec3 normal = normalizeHorizontal(wallNormal);
         if (normal.lengthSqr() < 1.0E-6D) {
@@ -44,6 +52,14 @@ public final class ClimbOrientation {
         float yaw = playerYaw * Mth.DEG_TO_RAD;
         Vec3 forward = new Vec3(-Mth.sin(yaw), 0.0D, Mth.cos(yaw));
         Vec3 right = new Vec3(forward.z, 0.0D, -forward.x);
+        Vec3 wanted = forward.scale(inputY).add(right.scale(inputX));
+        return wanted.lengthSqr() < 1.0E-6D ? Vec3.ZERO : wanted.normalize();
+    }
+
+    public static Vec3 ceilingInputWorldVector(float playerYaw, double inputX, double inputY) {
+        float yaw = playerYaw * Mth.DEG_TO_RAD;
+        Vec3 forward = new Vec3(-Mth.sin(yaw), 0.0D, Mth.cos(yaw));
+        Vec3 right = new Vec3(-forward.z, 0.0D, forward.x);
         Vec3 wanted = forward.scale(inputY).add(right.scale(inputX));
         return wanted.lengthSqr() < 1.0E-6D ? Vec3.ZERO : wanted.normalize();
     }

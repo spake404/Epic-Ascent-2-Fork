@@ -7,8 +7,8 @@ import net.minecraftforge.fml.common.Mod;
 import yesman.epicfight.api.forgeevent.SkillBuildEvent;
 import yesman.epicfight.skill.Skill;
 import yesman.epicfight.skill.SkillContainer;
-import yesman.epicfight.skill.SkillSlots;
 import yesman.epicfight.world.capabilities.EpicFightCapabilities;
+import yesman.epicfight.world.capabilities.entitypatch.player.PlayerPatch;
 import yesman.epicfight.world.capabilities.entitypatch.player.ServerPlayerPatch;
 
 @Mod.EventBusSubscriber(modid = TijonsEpicAscentMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD)
@@ -38,7 +38,10 @@ public final class EpicAscentSkills {
             return null;
         }
 
-        SkillContainer container = patch.getSkill(SkillSlots.MOVER);
-        return container != null && container.hasSkill(WALL_CLIMB) ? container : null;
+        return wallClimbContainer(patch);
+    }
+
+    public static SkillContainer wallClimbContainer(PlayerPatch<?> patch) {
+        return patch == null || WALL_CLIMB == null ? null : patch.getSkill(WALL_CLIMB);
     }
 }

@@ -5,5 +5,7 @@ public enum ClimbState {
     WALL_MOUNT,
     WALL_IDLE,
     WALL_MOVE,
-    DETACH
+    DETACH,
+    CEILING_IDLE,
+    CEILING_MOVE
 }

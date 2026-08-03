@@ -44,8 +44,13 @@ public final class EpicAscentSkillDataKeys {
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.FLOAT, 0.0F, false, WallClimbSkill.class)
     );
 
-    public static final RegistryObject<SkillDataKey<Boolean>> CLIMB_STEP_MOVEMENT = DATA_KEYS.register(
-        "climb_step_movement",
+    public static final RegistryObject<SkillDataKey<Float>> CLIMB_INPUT_CAMERA_YAW = DATA_KEYS.register(
+        "climb_input_camera_yaw",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.FLOAT, Float.NaN, false, WallClimbSkill.class)
+    );
+
+    public static final RegistryObject<SkillDataKey<Boolean>> SPIDER_CLIMB_PRIORITY_INPUT = DATA_KEYS.register(
+        "spider_climb_priority_input",
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.BOOLEAN, false, false, WallClimbSkill.class)
     );
 
@@ -69,9 +74,34 @@ public final class EpicAscentSkillDataKeys {
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.VEC3, Vec3.ZERO, false, WallClimbSkill.class)
     );
 
+    public static final RegistryObject<SkillDataKey<Boolean>> STAMINA_FALL_FACING_WALL = DATA_KEYS.register(
+        "stamina_fall_facing_wall",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.BOOLEAN, false, false, WallClimbSkill.class)
+    );
+
     public static final RegistryObject<SkillDataKey<Vec3>> CLIMB_ANCHOR_POS = DATA_KEYS.register(
         "climb_anchor_pos",
         () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.VEC3, Vec3.ZERO, false, WallClimbSkill.class)
+    );
+
+    public static final RegistryObject<SkillDataKey<Vec3>> CEILING_NORMAL = DATA_KEYS.register(
+        "ceiling_normal",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.VEC3, Vec3.ZERO, false, WallClimbSkill.class)
+    );
+
+    public static final RegistryObject<SkillDataKey<Vec3>> CEILING_ANCHOR_POS = DATA_KEYS.register(
+        "ceiling_anchor_pos",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.VEC3, Vec3.ZERO, false, WallClimbSkill.class)
+    );
+
+    public static final RegistryObject<SkillDataKey<Vec3>> CEILING_MOVE_DIRECTION = DATA_KEYS.register(
+        "ceiling_move_direction",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.VEC3, Vec3.ZERO, false, WallClimbSkill.class)
+    );
+
+    public static final RegistryObject<SkillDataKey<Float>> TRANSFER_HANG_ROOT_HEIGHT_OFFSET = DATA_KEYS.register(
+        "transfer_hang_root_height_offset",
+        () -> SkillDataKey.createSkillDataKey(PacketBufferCodec.FLOAT, 0.20F, false, WallClimbSkill.class)
     );
 
     public static final RegistryObject<SkillDataKey<Boolean>> LEDGE_DROP_PULL_ACTIVE = DATA_KEYS.register(

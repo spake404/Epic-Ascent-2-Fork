@@ -13,7 +13,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import yesman.epicfight.network.EpicFightNetworkManager;
 import yesman.epicfight.network.client.CPSkillRequest;
-import yesman.epicfight.skill.SkillSlots;
+import yesman.epicfight.skill.SkillSlot;
 
 @Mod.EventBusSubscriber(modid = TijonsEpicAscentMod.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class ClientInputHandler {
@@ -103,11 +103,16 @@ public final class ClientInputHandler {
     }
 
     private static void sendSkillAction(ClimbSkillAction action, float inputY, boolean shiftDown) {
+        SkillSlot slot = ClientClimbInputBridge.activeSkillSlot();
+        if (slot == null) {
+            return;
+        }
+
         FriendlyByteBuf args = new FriendlyByteBuf(Unpooled.buffer());
         args.writeEnum(action);
         args.writeFloat(inputY);
         args.writeBoolean(shiftDown);
-        EpicFightNetworkManager.sendToServer(new CPSkillRequest(SkillSlots.MOVER, CPSkillRequest.WorkType.CAST, args));
+        EpicFightNetworkManager.sendToServer(new CPSkillRequest(slot, CPSkillRequest.WorkType.CAST, args));
     }
 
     private static boolean shouldSyncInput(float inputX, float inputY, boolean actionMode, int tick) {

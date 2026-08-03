@@ -112,6 +112,10 @@ public final class ClimbResumeStorage {
                 anchorPos = session.action.wallTransferTargetAnchor;
                 reverseIdle = action == ClimbActionType.WALL_TRANSFER_LEFT;
             }
+            if (action == ClimbActionType.BACK_LEAP) {
+                wallNormal = session.action.backLeapTargetNormal;
+                anchorPos = session.action.backLeapTargetAnchor;
+            }
             if (action == ClimbActionType.LEDGE_DROP_DOWN
                 || action == ClimbActionType.LEDGE_DROP_IDLE_BRIDGE) {
                 ledgeHangIdle = true;

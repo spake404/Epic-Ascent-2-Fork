@@ -16,27 +16,32 @@ public final class WallContactSolver {
     private static final double MOUNT_CONTACT_SEARCH_DISTANCE = 0.24D;
     private static final double PROBE_INFLATE = 0.035D;
     private static final double MAX_PENETRATION = 0.18D;
-    private static final double MOUNT_MIN_FACING_DOT = 0.25D;
+    private static final double MOUNT_MIN_VIEW_DOT = 0.7071067811865476D;
+    private static final double MOUNT_MIN_INPUT_DOT = 0.60D;
+    private static final double MOUNT_MIN_FACE_OVERLAP = 0.20D;
     private static final double MOUNT_DISTANCE_WEIGHT = 900.0D;
-    private static final double MOUNT_FACING_WEIGHT = 180.0D;
+    private static final double MOUNT_VIEW_WEIGHT = 180.0D;
+    private static final double MOUNT_INPUT_WEIGHT = 120.0D;
 
     private WallContactSolver() {
     }
 
-    public static WallContact findMountContact(Player player) {
+    public static WallContact findMountContact(Player player, float inputX, float inputY, float cameraYaw) {
         Vec3 playerPos = player.position();
-        Vec3 viewFacing = ClimbOrientation.inputWorldVector(player.getYRot(), 0.0D, 1.0D);
-        Vec3 bodyFacing = ClimbOrientation.inputWorldVector(player.yBodyRot, 0.0D, 1.0D);
+        Vec3 viewFacing = ClimbOrientation.inputWorldVector(cameraYaw, 0.0D, 1.0D);
+        Vec3 movementIntent = ClimbOrientation.inputWorldVector(cameraYaw, inputX, inputY);
         boolean hasViewFacing = viewFacing.lengthSqr() >= 1.0E-6D;
-        boolean hasBodyFacing = bodyFacing.lengthSqr() >= 1.0E-6D;
+        boolean hasMovementIntent = movementIntent.lengthSqr() >= 1.0E-6D;
+        if (!hasViewFacing || !hasMovementIntent) {
+            return null;
+        }
 
         WallContact best = null;
         for (Direction directionToWall : Direction.Plane.HORIZONTAL) {
             Vec3 directionVector = ClimbOrientation.directionVector(directionToWall);
-            double viewDot = hasViewFacing ? viewFacing.dot(directionVector) : 0.0D;
-            double bodyDot = hasBodyFacing ? bodyFacing.dot(directionVector) : 0.0D;
-            double facingDot = Math.max(viewDot, bodyDot);
-            if (facingDot < MOUNT_MIN_FACING_DOT) {
+            double viewDot = viewFacing.dot(directionVector);
+            double inputDot = movementIntent.dot(directionVector);
+            if (viewDot < MOUNT_MIN_VIEW_DOT || inputDot < MOUNT_MIN_INPUT_DOT) {
                 continue;
             }
 
@@ -45,9 +50,10 @@ public final class WallContactSolver {
                 playerPos,
                 directionToWall,
                 null,
-                Vec3.ZERO,
+                movementIntent,
                 viewFacing,
-                MOUNT_CONTACT_SEARCH_DISTANCE
+                MOUNT_CONTACT_SEARCH_DISTANCE,
+                MOUNT_MIN_FACE_OVERLAP
             );
             if (candidate == null) {
                 continue;
@@ -58,9 +64,8 @@ public final class WallContactSolver {
             double score = 100.0D
                 + distanceScore * MOUNT_DISTANCE_WEIGHT
                 + penetrationScore * 600.0D
-                + facingDot * MOUNT_FACING_WEIGHT
-                + Math.max(0.0D, viewDot) * 35.0D
-                + Math.max(0.0D, bodyDot) * 20.0D;
+                + viewDot * MOUNT_VIEW_WEIGHT
+                + inputDot * MOUNT_INPUT_WEIGHT;
             if (player.horizontalCollision) {
                 score += 25.0D;
             }
@@ -71,7 +76,7 @@ public final class WallContactSolver {
                 candidate.wallBlock(),
                 candidate.surfaceBox(),
                 candidate.distance(),
-                facingDot,
+                inputDot,
                 score
             );
             if (best == null || mountCandidate.score() > best.score()) {
@@ -141,6 +146,28 @@ public final class WallContactSolver {
         Vec3 look,
         double searchDistance
     ) {
+        return probeDirection(
+            player,
+            basePos,
+            directionToWall,
+            preferredDirectionToWall,
+            wanted,
+            look,
+            searchDistance,
+            0.0D
+        );
+    }
+
+    private static WallContact probeDirection(
+        Player player,
+        Vec3 basePos,
+        Direction directionToWall,
+        Direction preferredDirectionToWall,
+        Vec3 wanted,
+        Vec3 look,
+        double searchDistance,
+        double minimumFaceOverlap
+    ) {
         Vec3 directionVector = ClimbOrientation.directionVector(directionToWall);
         AABB bodyBox = bodyBoxAt(player, basePos);
         AABB sweepBox = sweptProbeBox(bodyBox, directionVector.scale(searchDistance));
@@ -167,7 +194,15 @@ public final class WallContactSolver {
                     continue;
                 }
 
-                SurfaceHit hit = surfaceHit(directionToWall, bodyBox, basePos, worldBox, pos.immutable(), searchDistance);
+                SurfaceHit hit = surfaceHit(
+                    directionToWall,
+                    bodyBox,
+                    basePos,
+                    worldBox,
+                    pos.immutable(),
+                    searchDistance,
+                    minimumFaceOverlap
+                );
                 if (hit == null) {
                     continue;
                 }
@@ -214,7 +249,8 @@ public final class WallContactSolver {
         Vec3 basePos,
         AABB wallBox,
         BlockPos wallBlock,
-        double searchDistance
+        double searchDistance,
+        double minimumFaceOverlap
     ) {
         double halfWidth = bodyBox.getXsize() * 0.5D;
         double offset = halfWidth + MODEL_GAP;
@@ -246,8 +282,23 @@ public final class WallContactSolver {
         if (distance < -MAX_PENETRATION || distance > searchDistance + PROBE_INFLATE) {
             return null;
         }
+        if (minimumFaceOverlap > 0.0D && faceOverlap(directionToWall, bodyBox, wallBox) < minimumFaceOverlap) {
+            return null;
+        }
 
         return new SurfaceHit(anchor, wallBlock, wallBox, distance);
+    }
+
+    private static double faceOverlap(Direction directionToWall, AABB bodyBox, AABB wallBox) {
+        return switch (directionToWall) {
+            case EAST, WEST -> axisOverlap(bodyBox.minZ, bodyBox.maxZ, wallBox.minZ, wallBox.maxZ);
+            case NORTH, SOUTH -> axisOverlap(bodyBox.minX, bodyBox.maxX, wallBox.minX, wallBox.maxX);
+            default -> 0.0D;
+        };
+    }
+
+    private static double axisOverlap(double firstMin, double firstMax, double secondMin, double secondMax) {
+        return Math.max(0.0D, Math.min(firstMax, secondMax) - Math.max(firstMin, secondMin));
     }
 
     private static AABB bodyBoxAt(Player player, Vec3 basePos) {

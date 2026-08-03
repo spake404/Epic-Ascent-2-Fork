@@ -2,11 +2,11 @@ package com.tijon.epicascent.climb2.action;
 
 import com.tijon.epicascent.TijonsEpicAscentMod;
 import com.tijon.epicascent.animation.EpicAscentAnimationConfig;
-import com.tijon.epicascent.animation.EpicAscentAnimations;
 import com.tijon.epicascent.climb2.*;
 import com.tijon.epicascent.climb2.movement.ClimbMovementDriver;
 import com.tijon.epicascent.climb2.movement.ClimbMovementProfile;
 import com.tijon.epicascent.climb2.movement.LeapCurveMode;
+import com.tijon.epicascent.compat.wom.WomSpiderClimbCompat;
 import com.tijon.epicascent.skill.EpicAscentSkills;
 import com.tijon.epicascent.skill.EpicAscentSkillDataKeys;
 import com.tijon.epicascent.skill.WallClimbSkill;
@@ -15,6 +15,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -29,7 +32,6 @@ import yesman.epicfight.api.animation.types.DynamicAnimation;
 import yesman.epicfight.api.utils.TimePairList;
 import yesman.epicfight.api.utils.math.Vec3f;
 import yesman.epicfight.skill.SkillContainer;
-import yesman.epicfight.skill.SkillSlots;
 import yesman.epicfight.world.capabilities.entitypatch.LivingEntityPatch;
 import yesman.epicfight.world.capabilities.EpicFightCapabilities;
 import yesman.epicfight.world.capabilities.entitypatch.player.PlayerPatch;
@@ -46,11 +48,11 @@ public final class ClimbActions {
 
         return switch (action) {
             case LEAP_UP -> LeapUp.staminaCost();
+            case BACK_LEAP -> BackLeap.staminaCost();
+            case TRANSFER_TO_HANG -> TransferToHang.staminaCost();
             case LEDGE_CLIMB_UP -> LedgeClimbUp.staminaCost();
-            case STEP_UP, STEP_UP_LEFT, STEP_UP_RIGHT,
-                STEP_DOWN, STEP_LEFT, STEP_RIGHT, STEP_DOWN_LEFT, STEP_DOWN_RIGHT -> StepMove.staminaCost(action);
             case LEDGE_DROP_DOWN -> LedgeDrop.staminaCost();
-            case WALL_MOUNT -> WallMount.staminaCost();
+            case WALL_MOUNT, JUMP_WALL_MOUNT -> WallMount.staminaCost();
             default -> 0.0F;
         };
     }
@@ -98,6 +100,10 @@ public final class ClimbActions {
             }
 
             Vec3 targetPos = contact.anchorPos();
+            Vec3 targetMovement = targetPos.subtract(player.position());
+            if (!player.level().noCollision(player, player.getBoundingBox().move(targetMovement))) {
+                return false;
+            }
             if (player.position().distanceToSqr(targetPos) > 0.0025D) {
                 player.connection.teleport(
                     targetPos.x,
@@ -359,6 +365,481 @@ public final class ClimbActions {
         }
     }
 
+    public static final class BackLeap {
+        private BackLeap() {
+        }
+
+        public static float staminaCost() {
+            return LeapUp.staminaCost();
+        }
+
+        public static void configureAnimation(ActionAnimation animation) {
+            animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
+            animation.addProperty(ActionAnimationProperty.REMOVE_DELTA_MOVEMENT, true);
+            animation.addProperty(ActionAnimationProperty.MOVE_VERTICAL, true);
+            animation.addProperty(ActionAnimationProperty.MOVE_ON_LINK, false);
+            animation.addProperty(
+                ActionAnimationProperty.MOVE_TIME,
+                TimePairList.create(0.0F, EpicAscentAnimationConfig.BACK_LEAP_ANIMATION_DURATION)
+            );
+            animation.addProperty(
+                ActionAnimationProperty.NO_GRAVITY_TIME,
+                TimePairList.create(0.0F, EpicAscentAnimationConfig.BACK_LEAP_ANIMATION_DURATION)
+            );
+            animation.addProperty(ActionAnimationProperty.COORD_SET_BEGIN, BackLeap::buildCoordOnBegin);
+            animation.addProperty(ActionAnimationProperty.COORD_SET_TICK, null);
+            animation.addProperty(ActionAnimationProperty.COORD_GET, MoveCoordFunctions.WORLD_COORD);
+        }
+
+        public static boolean finish(ServerPlayer player, ClimbSession session) {
+            Vec3 targetNormal = session.action.backLeapTargetNormal;
+            Vec3 targetAnchor = session.action.backLeapTargetAnchor;
+            if (targetNormal.lengthSqr() < 1.0E-6D || targetAnchor.lengthSqr() < 1.0E-6D) {
+                return false;
+            }
+
+            WallContact contact = WallContactSolver.findForNormal(player, targetAnchor, targetNormal);
+            if (contact == null || !contact.wallBlock().equals(session.action.backLeapTargetBlock)) {
+                return false;
+            }
+
+            Vec3 targetPos = contact.anchorPos();
+            if (player.position().distanceToSqr(targetPos) > 0.0025D) {
+                player.connection.teleport(
+                    targetPos.x,
+                    targetPos.y,
+                    targetPos.z,
+                    player.getYRot(),
+                    player.getXRot()
+                );
+            }
+            session.wallNormal = contact.wallNormal();
+            session.anchorPos = targetPos;
+            player.setNoGravity(true);
+            player.fallDistance = 0.0F;
+            ClimbSystem.faceWall(player, contact.wallNormal(), true);
+            return true;
+        }
+
+        private static void buildCoordOnBegin(
+            DynamicAnimation self,
+            LivingEntityPatch<?> entitypatch,
+            TransformSheet transformSheet
+        ) {
+            if (!(entitypatch.getOriginal() instanceof Player player)) {
+                return;
+            }
+
+            Vec3 start = player.position();
+            float animationDuration = EpicAscentAnimationConfig.BACK_LEAP_ANIMATION_DURATION;
+            writeStationaryWorldCoord(transformSheet, start, animationDuration);
+            WallContact current = WallContactSolver.findBestContact(player, start, Vec3.ZERO, 0.0F, 0.0F);
+            BackLeapDetector.Target target = BackLeapDetector.findTarget(player, current);
+            if (target == null) {
+                return;
+            }
+
+            TransformSheet sourceSheet = self.getCoord().copyAll();
+            float sourceDuration = sourceSheet.maxFrameTime();
+            Vec3f sourceStart = sourceSheet.getInterpolatedTranslation(0.0F);
+            Vec3f sourceEnd = sourceSheet.getInterpolatedTranslation(Math.min(animationDuration, sourceDuration));
+            Vec3 wallNormal = ClimbOrientation.normalizeHorizontal(target.wallNormal());
+            Vec3 wallRight = ClimbOrientation.wallRightAxis(wallNormal);
+            Vec3 rawEndDelta = worldDelta(sourceStart, sourceEnd, wallRight, wallNormal);
+            Vec3 targetAnchor = target.anchorPos();
+            Vec3 endpointCorrection = new Vec3(
+                targetAnchor.x - start.x - rawEndDelta.x,
+                0.0D,
+                targetAnchor.z - start.z - rawEndDelta.z
+            );
+            double targetVerticalDistance = targetAnchor.y - start.y;
+            double sourceVerticalDistance = sourceEnd.y - sourceStart.y;
+            int steps = Math.max(2, Mth.ceil(animationDuration * 20.0F));
+            Keyframe[] keyframes = new Keyframe[steps + 1];
+
+            for (int index = 0; index <= steps; index++) {
+                float time = animationDuration * (index / (float) steps);
+                float sourceTime = Mth.clamp(time, 0.0F, sourceDuration);
+                Vec3f sourcePosition = sourceSheet.getInterpolatedTranslation(sourceTime);
+                Vec3 rawDelta = worldDelta(sourceStart, sourcePosition, wallRight, wallNormal);
+                float progress = Mth.clamp(time / animationDuration, 0.0F, 1.0F);
+                float eased = progress * progress * (3.0F - 2.0F * progress);
+                double verticalProgress = Math.abs(sourceVerticalDistance) < 1.0E-6D
+                    ? eased
+                    : Mth.clamp((sourcePosition.y - sourceStart.y) / sourceVerticalDistance, 0.0D, 1.0D);
+                Vec3 position = start
+                    .add(rawDelta.x, targetVerticalDistance * verticalProgress, rawDelta.z)
+                    .add(endpointCorrection.scale(eased));
+                keyframes[index] = keyframe(time, position);
+            }
+
+            transformSheet.readFrom(new TransformSheet(keyframes));
+        }
+
+        private static void writeStationaryWorldCoord(TransformSheet transformSheet, Vec3 position, float duration) {
+            transformSheet.readFrom(new TransformSheet(new Keyframe[] {
+                keyframe(0.0F, position),
+                keyframe(duration, position)
+            }));
+        }
+
+        private static Vec3 worldDelta(Vec3f start, Vec3f position, Vec3 wallRight, Vec3 wallNormal) {
+            double outwardDistance = Math.max(0.0D, position.z - start.z);
+            return wallRight.scale(position.x - start.x)
+                .add(0.0D, position.y - start.y, 0.0D)
+                .add(wallNormal.scale(outwardDistance));
+        }
+
+        private static Keyframe keyframe(float time, Vec3 position) {
+            return new Keyframe(time, JointTransform.translation(Vec3f.fromDoubleVector(position)));
+        }
+    }
+
+    /**
+     * Exhausted-grab used by both BACK_LEAP and ordinary wall movement stamina exhaustion.
+     */
+    public static final class StaminaSlip {
+        private static final double GROUND_PROBE_MARGIN = 0.05D;
+
+        private StaminaSlip() {
+        }
+
+        public static void configureAnimation(ActionAnimation animation) {
+            animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
+            animation.addProperty(ActionAnimationProperty.REMOVE_DELTA_MOVEMENT, true);
+            animation.addProperty(ActionAnimationProperty.MOVE_ON_LINK, false);
+            animation.addProperty(
+                ActionAnimationProperty.NO_GRAVITY_TIME,
+                TimePairList.create(0.0F, EpicAscentAnimationConfig.STAMINA_SLIP_ANIMATION_DURATION + 1.0F)
+            );
+            // Hold the position the back-leap trajectory reached at the takeover frame.
+            animation.addProperty(
+                ActionAnimationProperty.COORD_GET,
+                (self, entitypatch, coord, prevElapsed, elapsed) -> new Vec3f()
+            );
+        }
+
+        public static void beginFromBackLeap(ServerPlayer player, ClimbSession session) {
+            Vec3 takeoverPos = player.position();
+            Vec3 targetNormal = session.action.backLeapTargetNormal;
+            Vec3 requestedAnchor = session.action.backLeapTargetAnchor;
+            if (targetNormal.lengthSqr() >= 1.0E-6D) {
+                session.wallNormal = targetNormal;
+            }
+            session.anchorPos = takeoverPos;
+            player.setNoGravity(true);
+            player.fallDistance = 0.0F;
+            ClimbMovementDriver.applyVelocity(player, Vec3.ZERO);
+            ClimbSystem.faceWall(player, session.wallNormal, true);
+            ClimbSystem.debugAction(
+                player,
+                "back_leap exhausted -> stamina_slip basis=current_position pos={} requestedAnchor={} anchorDelta={} wallNormal={}",
+                takeoverPos,
+                requestedAnchor,
+                requestedAnchor.subtract(takeoverPos),
+                session.wallNormal
+            );
+            ClimbActionRuntime.start(player, session, ClimbActionType.STAMINA_SLIP);
+        }
+
+        public static void beginFromWallClimb(ServerPlayer player, ClimbSession session) {
+            Vec3 slipStartPos = player.position();
+            session.anchorPos = slipStartPos;
+            player.setNoGravity(true);
+            player.fallDistance = 0.0F;
+            ClimbMovementDriver.applyVelocity(player, Vec3.ZERO);
+            ClimbSystem.faceWall(player, session.wallNormal, true);
+            ClimbSystem.debugAction(
+                player,
+                "wall stamina exhausted -> stamina_slip basis=current_position pos={} wallNormal={}",
+                slipStartPos,
+                session.wallNormal
+            );
+            ClimbActionRuntime.start(player, session, ClimbActionType.STAMINA_SLIP);
+        }
+
+        public static void finishWithGroundFallRule(ServerPlayer player, ClimbSession session) {
+            double groundDistance = groundDistanceBelow(player);
+            double fallThreshold = EpicAscentAnimationConfig.WALL_STAMINA_FALL_MIN_GROUND_DISTANCE;
+            if (groundDistance + 1.0E-4D >= fallThreshold) {
+                Vec3 fallWallNormal = session.wallNormal;
+                ServerPlayerPatch patch = EpicFightCapabilities.getServerPlayerPatch(player);
+                if (patch != null) {
+                    patch.setAirborneState(true);
+                }
+                ClimbSystem.debugAction(
+                    player,
+                    "stamina slip finish groundDistance={} threshold={} branch=epicfight_fall",
+                    groundDistance,
+                    fallThreshold
+                );
+                ClimbSystem.beginWallFacingFall(player, session, fallWallNormal);
+                ClimbRuntime.syncNow(player, session);
+                return;
+            }
+
+            ServerPlayerPatch patch = EpicFightCapabilities.getServerPlayerPatch(player);
+            if (patch != null) {
+                patch.setAirborneState(false);
+            }
+            session.action.staminaSlipShortDrop = true;
+            player.setNoGravity(false);
+            player.fallDistance = 0.0F;
+            ClimbMovementDriver.applyVelocity(player, Vec3.ZERO);
+            ClimbActionRuntime.releaseModelYaw(player);
+            ClimbSystem.debugAction(
+                player,
+                "stamina slip finish groundDistance={} threshold={} branch=short_drop_no_fall",
+                groundDistance,
+                fallThreshold
+            );
+        }
+
+        public static void tickShortDrop(ServerPlayer player, ClimbSession session, boolean timeout) {
+            player.setNoGravity(false);
+            boolean landed = player.onGround() || player.isInWaterOrBubble() || !player.isAlive();
+            if (!landed && !timeout) {
+                return;
+            }
+
+            ClimbSystem.debugAction(
+                player,
+                "wall stamina short drop finish landed={} timeout={} pos={}",
+                landed,
+                timeout,
+                player.position()
+            );
+            session.clearAction();
+            ClimbSystem.reset(player, session);
+            ClimbRuntime.syncNow(player, session);
+        }
+
+        private static double groundDistanceBelow(ServerPlayer player) {
+            double threshold = EpicAscentAnimationConfig.WALL_STAMINA_FALL_MIN_GROUND_DISTANCE;
+            Vec3 start = new Vec3(player.getX(), player.getBoundingBox().minY + 1.0E-4D, player.getZ());
+            Vec3 end = start.add(0.0D, -(threshold + GROUND_PROBE_MARGIN), 0.0D);
+            BlockHitResult hit = player.level().clip(new ClipContext(
+                start,
+                end,
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
+                player
+            ));
+            if (hit.getType() != HitResult.Type.BLOCK) {
+                return Double.POSITIVE_INFINITY;
+            }
+            return Math.max(0.0D, start.y - hit.getLocation().y);
+        }
+    }
+
+    public static final class StaminaFall {
+        private StaminaFall() {
+        }
+
+        public static void configureAnimation(ActionAnimation animation) {
+            animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
+            animation.addProperty(ActionAnimationProperty.REMOVE_DELTA_MOVEMENT, true);
+            animation.addProperty(ActionAnimationProperty.MOVE_ON_LINK, false);
+            animation.addProperty(
+                ActionAnimationProperty.COORD_GET,
+                (self, entitypatch, coord, prevElapsed, elapsed) -> new Vec3f()
+            );
+        }
+
+    }
+
+    public static final class TransferToHang {
+        private TransferToHang() {
+        }
+
+        public static float staminaCost() {
+            return BackLeap.staminaCost();
+        }
+
+        public static double rootVisualHeightOffset(LivingEntityPatch<?> entitypatch) {
+            if (entitypatch instanceof PlayerPatch<?> playerPatch) {
+                SkillContainer container = EpicAscentSkills.wallClimbContainer(playerPatch);
+                if (container != null) {
+                    float offset = container.getDataManager().getDataValue(
+                        EpicAscentSkillDataKeys.TRANSFER_HANG_ROOT_HEIGHT_OFFSET.get()
+                    );
+                    if (Float.isFinite(offset)) {
+                        return offset;
+                    }
+                }
+            }
+            return EpicAscentAnimationConfig.TRANSFER_TO_HANG_ROOT_HEIGHT_OFFSET;
+        }
+
+        public static void configureAnimation(ActionAnimation animation) {
+            animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
+            animation.addProperty(ActionAnimationProperty.REMOVE_DELTA_MOVEMENT, true);
+            animation.addProperty(ActionAnimationProperty.MOVE_VERTICAL, true);
+            animation.addProperty(ActionAnimationProperty.MOVE_ON_LINK, false);
+            animation.addProperty(
+                ActionAnimationProperty.MOVE_TIME,
+                TimePairList.create(0.0F, EpicAscentAnimationConfig.TRANSFER_TO_HANG_ANIMATION_DURATION)
+            );
+            animation.addProperty(
+                ActionAnimationProperty.NO_GRAVITY_TIME,
+                TimePairList.create(0.0F, EpicAscentAnimationConfig.TRANSFER_TO_HANG_ANIMATION_DURATION)
+            );
+            animation.addProperty(ActionAnimationProperty.COORD_SET_BEGIN, TransferToHang::buildCoordOnBegin);
+            animation.addProperty(ActionAnimationProperty.COORD_SET_TICK, null);
+            animation.addProperty(ActionAnimationProperty.COORD_GET, MoveCoordFunctions.WORLD_COORD);
+        }
+
+        public static boolean finish(ServerPlayer player, ClimbSession session) {
+            Vec3 targetAnchor = session.action.transferHangTargetAnchor;
+            if (targetAnchor.lengthSqr() < 1.0E-6D || !Double.isFinite(session.action.transferHangSurfaceY)) {
+                return false;
+            }
+
+            CeilingContact contact = CeilingContactSolver.findStored(
+                player,
+                session.action.transferHangTargetBlock,
+                session.action.transferHangSurfaceY,
+                targetAnchor,
+                session.action.transferHangClearance
+            );
+            if (contact == null) {
+                return false;
+            }
+
+            Vec3 targetPos = contact.anchorPos();
+            if (ClimbDebug.ENABLED) {
+                TijonsEpicAscentMod.LOGGER.debug(
+                    "[epicascent:transfer_hang_height] stage=finish player={} tick={} current={} target={} remainingY={} clearance={} surfaceY={}",
+                    player.getGameProfile().getName(),
+                    player.tickCount,
+                    player.position(),
+                    targetPos,
+                    targetPos.y - player.getY(),
+                    contact.clearance(),
+                    contact.surfaceY()
+                );
+            }
+            if (player.position().distanceToSqr(targetPos) > 0.0025D) {
+                player.connection.teleport(
+                    targetPos.x,
+                    targetPos.y,
+                    targetPos.z,
+                    player.getYRot(),
+                    player.getXRot()
+                );
+            }
+            Vec3 moveDirection = session.action.transferHangMoveDirection;
+            session.beginCeiling(contact, moveDirection);
+            player.setNoGravity(true);
+            player.fallDistance = 0.0F;
+            ClimbMovementDriver.applyVelocity(player, Vec3.ZERO);
+            ClimbSystem.faceCeiling(player, moveDirection, true);
+            return true;
+        }
+
+        private static void buildCoordOnBegin(
+            DynamicAnimation self,
+            LivingEntityPatch<?> entitypatch,
+            TransformSheet transformSheet
+        ) {
+            if (!(entitypatch.getOriginal() instanceof Player player)) {
+                return;
+            }
+
+            Vec3 start = player.position();
+            float animationDuration = EpicAscentAnimationConfig.TRANSFER_TO_HANG_ANIMATION_DURATION;
+            writeStationaryWorldCoord(transformSheet, start, animationDuration);
+            TransferCoordData coordData = coordData(entitypatch, player, start);
+            if (coordData.targetAnchor().lengthSqr() < 1.0E-6D
+                || coordData.wallNormal().lengthSqr() < 1.0E-6D) {
+                return;
+            }
+
+            TransformSheet sourceSheet = self.getCoord().copyAll();
+            float sourceDuration = sourceSheet.maxFrameTime();
+            Vec3f sourceStart = sourceSheet.getInterpolatedTranslation(0.0F);
+            Vec3f sourceEnd = sourceSheet.getInterpolatedTranslation(Math.min(animationDuration, sourceDuration));
+            Vec3 wallNormal = ClimbOrientation.normalizeHorizontal(coordData.wallNormal());
+            Vec3 wallRight = ClimbOrientation.wallRightAxis(wallNormal);
+            Vec3 rawEndDelta = worldDelta(sourceStart, sourceEnd, wallRight, wallNormal);
+            Vec3 endpointCorrection = coordData.targetAnchor().subtract(start.add(rawEndDelta));
+            int steps = Math.max(2, Mth.ceil(animationDuration * 20.0F));
+            Keyframe[] keyframes = new Keyframe[steps + 1];
+
+            for (int index = 0; index <= steps; index++) {
+                float time = animationDuration * (index / (float) steps);
+                float sourceTime = Mth.clamp(time, 0.0F, sourceDuration);
+                Vec3f sourcePosition = sourceSheet.getInterpolatedTranslation(sourceTime);
+                Vec3 rawPosition = start.add(worldDelta(sourceStart, sourcePosition, wallRight, wallNormal));
+                float progress = Mth.clamp(time / animationDuration, 0.0F, 1.0F);
+                float eased = progress * progress * (3.0F - 2.0F * progress);
+                Vec3 position = rawPosition.add(endpointCorrection.scale(eased));
+                keyframes[index] = keyframe(time, position);
+            }
+
+            transformSheet.readFrom(new TransformSheet(keyframes));
+            if (ClimbDebug.ENABLED) {
+                TijonsEpicAscentMod.LOGGER.debug(
+                    "[epicascent:transfer_hang_height] stage=coord_built side={} tick={} start={} target={} rawEndDelta={} endpointCorrection={} duration={}",
+                    player.level().isClientSide ? "client" : "server",
+                    player.tickCount,
+                    start,
+                    coordData.targetAnchor(),
+                    rawEndDelta,
+                    endpointCorrection,
+                    animationDuration
+                );
+            }
+        }
+
+        private static TransferCoordData coordData(
+            LivingEntityPatch<?> entitypatch,
+            Player player,
+            Vec3 start
+        ) {
+            if (entitypatch instanceof PlayerPatch<?> playerPatch) {
+                SkillContainer container = EpicAscentSkills.wallClimbContainer(playerPatch);
+                if (container != null) {
+                    Vec3 targetAnchor = container.getDataManager().getDataValue(
+                        EpicAscentSkillDataKeys.CEILING_ANCHOR_POS.get()
+                    );
+                    Vec3 wallNormal = container.getDataManager().getDataValue(
+                        EpicAscentSkillDataKeys.CLIMB_WALL_NORMAL.get()
+                    );
+                    if (targetAnchor.lengthSqr() >= 1.0E-6D && wallNormal.lengthSqr() >= 1.0E-6D) {
+                        return new TransferCoordData(targetAnchor, wallNormal);
+                    }
+                }
+            }
+
+            WallContact current = WallContactSolver.findBestContact(player, start, Vec3.ZERO, 0.0F, 0.0F);
+            BackLeapDetector.TransferTarget target = BackLeapDetector.findTransferTarget(player, current);
+            return target == null
+                ? new TransferCoordData(Vec3.ZERO, Vec3.ZERO)
+                : new TransferCoordData(target.anchorPos(), target.wallNormal());
+        }
+
+        private static void writeStationaryWorldCoord(TransformSheet transformSheet, Vec3 position, float duration) {
+            transformSheet.readFrom(new TransformSheet(new Keyframe[] {
+                keyframe(0.0F, position),
+                keyframe(duration, position)
+            }));
+        }
+
+        private static Vec3 worldDelta(Vec3f start, Vec3f position, Vec3 wallRight, Vec3 wallNormal) {
+            return wallRight.scale(position.x - start.x)
+                .add(0.0D, position.y - start.y, 0.0D)
+                .add(wallNormal.scale(position.z - start.z));
+        }
+
+        private static Keyframe keyframe(float time, Vec3 position) {
+            return new Keyframe(time, JointTransform.translation(Vec3f.fromDoubleVector(position)));
+        }
+
+        private record TransferCoordData(Vec3 targetAnchor, Vec3 wallNormal) {
+        }
+    }
+
     public static final class WallMove {
         private static final float STAMINA_COST_PER_TICK = 0.05F;
 
@@ -440,7 +921,7 @@ public final class ClimbActions {
                 return new LedgeClimbCoordData(-1, Vec3.ZERO, Vec3.ZERO);
             }
 
-            SkillContainer container = playerPatch.getSkill(SkillSlots.MOVER);
+            SkillContainer container = EpicAscentSkills.wallClimbContainer(playerPatch);
             if (container == null) {
                 return new LedgeClimbCoordData(-1, Vec3.ZERO, Vec3.ZERO);
             }
@@ -811,7 +1292,7 @@ public final class ClimbActions {
 
     public static final class WallMount {
         private static final double INPUT_DEADZONE = 0.25D;
-        private static final double INPUT_DOT = 0.35D;
+        private static final double INPUT_DOT = 0.60D;
         private static final double LEDGE_ENTRY_CROSSING_TOLERANCE = 0.03D;
         private static final double AIRBORNE_MOTION_EPSILON = 0.01D;
         private static final double LOCKED_WALL_TOP_TOLERANCE = 0.10D;
@@ -826,19 +1307,27 @@ public final class ClimbActions {
                 return false;
             }
 
-            WallContact contact = WallContactSolver.findMountContact(player);
-            if (contact == null || !wantsMount(player, session, contact)) {
+            float inputCameraYaw = inputCameraYaw(player, session);
+            WallContact contact = WallContactSolver.findMountContact(
+                player,
+                session.inputX,
+                session.inputY,
+                inputCameraYaw
+            );
+            if (contact == null || !wantsMount(player, session, contact, inputCameraYaw)) {
                 return false;
             }
 
             LowWallClimbDetector.WallProfile wallProfile = LowWallClimbDetector.classify(player, contact);
             if (ClimbDebug.ENABLED && player.tickCount % 5 == 0) {
                 TijonsEpicAscentMod.LOGGER.debug(
-                    "[epicascent:low_wall_debug] stage=mount_decision player={} tick={} inputX={} inputY={} class={} topY={} relativeHeight={} directionToWall={} wallBlock={} anchor={}",
+                    "[epicascent:low_wall_debug] stage=mount_decision player={} tick={} inputX={} inputY={} inputCameraYaw={} entityYaw={} class={} topY={} relativeHeight={} directionToWall={} wallBlock={} anchor={}",
                     player.getGameProfile().getName(),
                     player.tickCount,
                     session.inputX,
                     session.inputY,
+                    inputCameraYaw,
+                    player.getYRot(),
                     wallProfile.heightClass(),
                     wallProfile.wallTopY(),
                     wallProfile.relativeHeight(),
@@ -894,15 +1383,36 @@ public final class ClimbActions {
                 return false;
             }
 
+            if (WomSpiderClimbCompat.shouldYieldWallMount(player, session.spiderClimbPriorityInput)) {
+                if (ClimbDebug.ENABLED) {
+                    TijonsEpicAscentMod.LOGGER.debug(
+                        "[epicascent:wom_spider_priority] player={} tick={} result=yield wallBlock={} normal={}",
+                        player.getGameProfile().getName(),
+                        player.tickCount,
+                        contact.wallBlock(),
+                        contact.wallNormal()
+                    );
+                }
+                return false;
+            }
+
+            boolean jumpWallMount = !player.onGround();
             session.beginWall(ClimbState.WALL_MOUNT);
             session.wallNormal = contact.wallNormal();
-            session.mountStartPos = player.position();
             session.mountTargetPos = contact.anchorPos();
             session.anchorPos = session.mountTargetPos;
+            if (jumpWallMount) {
+                player.setPos(session.mountTargetPos.x, session.mountTargetPos.y, session.mountTargetPos.z);
+            }
+            session.mountStartPos = player.position();
             player.setNoGravity(true);
             player.fallDistance = 0.0F;
             ClimbSystem.faceWall(player, contact.wallNormal());
-            ClimbActionRuntime.startWallMount(player, session);
+            ClimbActionRuntime.startWallMount(
+                player,
+                session,
+                jumpWallMount ? ClimbActionType.JUMP_WALL_MOUNT : ClimbActionType.WALL_MOUNT
+            );
             return true;
         }
 
@@ -1067,6 +1577,24 @@ public final class ClimbActions {
             animation.addProperty(ActionAnimationProperty.COORD_GET, MoveCoordFunctions.WORLD_COORD);
         }
 
+        public static void configureJumpAnimation(ActionAnimation animation) {
+            animation.addProperty(ActionAnimationProperty.STOP_MOVEMENT, true);
+            animation.addProperty(ActionAnimationProperty.REMOVE_DELTA_MOVEMENT, true);
+            animation.addProperty(ActionAnimationProperty.MOVE_VERTICAL, true);
+            animation.addProperty(ActionAnimationProperty.MOVE_ON_LINK, false);
+            animation.addProperty(
+                ActionAnimationProperty.MOVE_TIME,
+                TimePairList.create(0.0F, EpicAscentAnimationConfig.JUMP_WALL_MOUNT_ANIMATION_DURATION)
+            );
+            animation.addProperty(
+                ActionAnimationProperty.NO_GRAVITY_TIME,
+                TimePairList.create(0.0F, EpicAscentAnimationConfig.JUMP_WALL_MOUNT_ANIMATION_DURATION)
+            );
+            animation.addProperty(ActionAnimationProperty.COORD_SET_BEGIN, WallMount::buildJumpCoordOnBegin);
+            animation.addProperty(ActionAnimationProperty.COORD_SET_TICK, null);
+            animation.addProperty(ActionAnimationProperty.COORD_GET, MoveCoordFunctions.WORLD_COORD);
+        }
+
         private static void buildCoordOnBegin(
             DynamicAnimation self,
             LivingEntityPatch<?> entitypatch,
@@ -1102,6 +1630,29 @@ public final class ClimbActions {
             }
         }
 
+        private static void buildJumpCoordOnBegin(
+            DynamicAnimation self,
+            LivingEntityPatch<?> entitypatch,
+            TransformSheet transformSheet
+        ) {
+            Vec3 start = entitypatch.getOriginal().position();
+            Vec3 target = targetPosition(entitypatch, start);
+            transformSheet.readFrom(new TransformSheet(new Keyframe[] {
+                keyframe(0.0F, target),
+                keyframe(EpicAscentAnimationConfig.JUMP_WALL_MOUNT_ANIMATION_DURATION, target)
+            }));
+            if (ClimbDebug.ENABLED) {
+                TijonsEpicAscentMod.LOGGER.debug(
+                    "[epicascent:jump_wall_mount] stage=curve_begin side={} tick={} start={} target={} delta={} wallDistanceLocked=true",
+                    entitypatch.isLogicalClient() ? "client" : "server",
+                    entitypatch.getOriginal().tickCount,
+                    start,
+                    target,
+                    target.subtract(start)
+                );
+            }
+        }
+
         private static Vec3 targetPosition(LivingEntityPatch<?> entitypatch, Vec3 fallback) {
             if (entitypatch.isLogicalClient()) {
                 WallMountCurveCache.Snapshot snapshot = WallMountCurveCache.read(entitypatch.getOriginal().tickCount);
@@ -1113,12 +1664,13 @@ public final class ClimbActions {
             if (!(entitypatch instanceof PlayerPatch<?> playerPatch)) {
                 return fallback;
             }
-            SkillContainer container = playerPatch.getSkill(SkillSlots.MOVER);
+            SkillContainer container = EpicAscentSkills.wallClimbContainer(playerPatch);
             if (container == null) {
                 return fallback;
             }
             int actionId = container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_ACTION.get());
             return actionId == ClimbActionType.WALL_MOUNT.ordinal()
+                || actionId == ClimbActionType.JUMP_WALL_MOUNT.ordinal()
                 ? container.getDataManager().getDataValue(EpicAscentSkillDataKeys.CLIMB_ANCHOR_POS.get())
                 : fallback;
         }
@@ -1127,132 +1679,29 @@ public final class ClimbActions {
             return new Keyframe(time, JointTransform.translation(Vec3f.fromDoubleVector(position)));
         }
 
-        private static boolean wantsMount(ServerPlayer player, ClimbSession session, WallContact contact) {
+        private static float inputCameraYaw(ServerPlayer player, ClimbSession session) {
+            return Float.isFinite(session.inputCameraYaw) ? session.inputCameraYaw : player.getYRot();
+        }
+
+        private static boolean wantsMount(
+            ServerPlayer player,
+            ClimbSession session,
+            WallContact contact,
+            float inputCameraYaw
+        ) {
             if (Math.abs(session.inputX) + Math.abs(session.inputY) < INPUT_DEADZONE) {
                 return false;
             }
 
-            Vec3 wanted = ClimbOrientation.inputWorldVector(player.getYRot(), session.inputX, session.inputY);
+            Vec3 wanted = ClimbOrientation.inputWorldVector(inputCameraYaw, session.inputX, session.inputY);
             Vec3 directionToWall = ClimbOrientation.directionVector(contact.directionToWall());
-            return wanted.lengthSqr() > 1.0E-6D
-                && directionToWall.lengthSqr() > 1.0E-6D
-                && wanted.dot(directionToWall) > INPUT_DOT;
-        }
-
-    }
-
-    public static final class StepMove {
-        private static final int MOVE_EVENT_TICKS = Math.max(1, Mth.ceil(EpicAscentAnimationConfig.STEP_MOVE_EVENT_TIME * 20.0F));
-        private static final int ACTION_TICKS = 18;
-        private static final float UP_STAMINA_COST = 0.5F;
-        private static final float SIDE_OR_DOWN_STAMINA_COST = 0.2F;
-
-        private StepMove() {
-        }
-
-        public static void onActionStart(ServerPlayer player, ClimbSession session, ClimbActionType action) {
-            ClimbSystem.debugStep(player, "action start action={} tick={} pos={} wallNormal={} anchor={}",
-                action,
-                player.tickCount,
-                player.position(),
-                session.wallNormal,
-                session.anchorPos
-            );
-        }
-
-        public static float staminaCost(ClimbActionType action) {
-            return switch (action) {
-                case STEP_UP, STEP_UP_LEFT, STEP_UP_RIGHT -> UP_STAMINA_COST;
-                case STEP_DOWN, STEP_LEFT, STEP_RIGHT, STEP_DOWN_LEFT, STEP_DOWN_RIGHT -> SIDE_OR_DOWN_STAMINA_COST;
-                default -> 0.0F;
-            };
-        }
-
-        public static void onAnimationBegin(ServerPlayer player, ClimbSession session, ClimbActionType action) {
-            ClimbSystem.debugStep(player, "animation begin action={} tick={} pos={} wallNormal={} anchor={}",
-                action,
-                player.tickCount,
-                player.position(),
-                session.wallNormal,
-                session.anchorPos
-            );
-        }
-
-        public static boolean tickAction(ServerPlayer player, ClimbSession session) {
-            if (!session.action.type.isStepMove()) {
+            if (wanted.lengthSqr() < 1.0E-6D
+                || directionToWall.lengthSqr() < 1.0E-6D
+                || wanted.dot(directionToWall) <= INPUT_DOT) {
                 return false;
             }
 
-            int age = player.tickCount - session.action.startedTick;
-            if (!session.action.stepMoved && age >= MOVE_EVENT_TICKS) {
-                ClimbSystem.debugStep(player, "fallback step event action={} age={} tick={} pos={} wallNormal={} anchor={}",
-                    session.action.type,
-                    age,
-                    player.tickCount,
-                    player.position(),
-                    session.wallNormal,
-                    session.anchorPos
-                );
-                onStepMove(player, session.action.type);
-            }
-            if (age < ACTION_TICKS) {
-                return false;
-            }
-
-            ClimbSystem.debugStep(player, "step action finish action={} age={} moved={} pos={} wallNormal={} anchor={}",
-                session.action.type,
-                age,
-                session.action.stepMoved,
-                player.position(),
-                session.wallNormal,
-                session.anchorPos
-            );
-            ClimbActionRuntime.finish(player, session, false);
             return true;
-        }
-
-        public static void onStepMove(ServerPlayer player, ClimbActionType action) {
-            if (player == null || action == null || !action.isStepMove()) {
-                return;
-            }
-
-            ClimbSession session = ClimbRuntime.session(player);
-            if (!session.isActionMode() || session.action.type != action) {
-                ClimbSystem.debugStep(player, "step ignored mismatch eventAction={} mode={} state={} activeAction={} moved={}",
-                    action,
-                    session.mode,
-                    session.state,
-                    session.action.type,
-                    session.action.stepMoved
-                );
-                return;
-            }
-            if (session.action.stepMoved) {
-                ClimbSystem.debugStep(player, "step ignored duplicate action={} age={} pos={}",
-                    action,
-                    player.tickCount - session.action.startedTick,
-                    player.position()
-                );
-                return;
-            }
-
-            session.action.stepMoved = true;
-            if (!ClimbMovementDriver.applyStepMove(player, session, action)) {
-                ClimbSystem.debugStep(player, "step failed action={} pos={} wallNormal={} anchor={}",
-                    action,
-                    player.position(),
-                    session.wallNormal,
-                    session.anchorPos
-                );
-                ClimbActionRuntime.finish(player, session, false);
-            } else {
-                ClimbSystem.debugStep(player, "step moved action={} pos={} wallNormal={} anchor={}",
-                    action,
-                    player.position(),
-                    session.wallNormal,
-                    session.anchorPos
-                );
-            }
         }
 
     }

@@ -3,6 +3,7 @@ package com.tijon.epicascent.climb2;
 import com.tijon.epicascent.climb2.action.ClimbActionContext;
 import com.tijon.epicascent.climb2.action.ClimbActionType;
 import com.tijon.epicascent.climb2.movement.LeapCurveMode;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 public final class ClimbSession {
@@ -12,6 +13,11 @@ public final class ClimbSession {
     public int lostWallTicks;
     public float inputX;
     public float inputY;
+    public float inputCameraYaw = Float.NaN;
+    public boolean spiderClimbPriorityInput;
+    public boolean spiderHandoffPending;
+    public int spiderHandoffExpiresAtTick;
+    public boolean spiderHandoffBlockedUntilRelease;
     public int inputExpiresAtTick;
     public Vec3 wallNormal = Vec3.ZERO;
     public Vec3 mountStartPos = Vec3.ZERO;
@@ -19,6 +25,12 @@ public final class ClimbSession {
     public Vec3 anchorPos = Vec3.ZERO;
     public Vec3 candidateWallNormal = Vec3.ZERO;
     public int candidateWallTicks;
+    public Vec3 ceilingNormal = Vec3.ZERO;
+    public Vec3 ceilingAnchorPos = Vec3.ZERO;
+    public Vec3 ceilingMoveDirection = Vec3.ZERO;
+    public BlockPos ceilingSupportBlock = BlockPos.ZERO;
+    public double ceilingSurfaceY = Double.NaN;
+    public double ceilingClearance = Double.NaN;
     public final ClimbActionContext action = new ClimbActionContext();
     public LeapCurveMode leapCurveMode = LeapCurveMode.EASE_OUT_CUBIC;
     public int ledgeDropHoldTicks;
@@ -31,6 +43,8 @@ public final class ClimbSession {
     public boolean wallTransferIdleReverse;
     public boolean resumeChecked;
     public double previousFreeY = Double.NaN;
+    public boolean staminaFallFacingWall;
+    public Vec3 staminaFallWallNormal = Vec3.ZERO;
     public boolean lowWallJumpCandidate;
     public int lowWallJumpBlockX;
     public int lowWallJumpBlockZ;
@@ -61,8 +75,15 @@ public final class ClimbSession {
         return mode == ClimbMode.ACTION && action.isActive();
     }
 
+    public boolean isCeilingMode() {
+        return mode == ClimbMode.CEILING;
+    }
+
     public boolean isClimbControlled() {
-        return mode == ClimbMode.WALL || mode == ClimbMode.ACTION;
+        return mode == ClimbMode.WALL
+            || mode == ClimbMode.ACTION
+            || mode == ClimbMode.CEILING
+            || staminaFallFacingWall;
     }
 
     public void beginWall(ClimbState nextState) {
@@ -90,6 +111,33 @@ public final class ClimbSession {
         clearLowWallJumpCandidate();
     }
 
+    public void beginCeiling(CeilingContact contact, Vec3 moveDirection) {
+        mode = ClimbMode.CEILING;
+        state = ClimbState.CEILING_IDLE;
+        stateTicks = 0;
+        lostWallTicks = 0;
+        action.clear();
+        wallNormal = Vec3.ZERO;
+        anchorPos = Vec3.ZERO;
+        ceilingNormal = contact.supportNormal();
+        ceilingAnchorPos = contact.anchorPos();
+        ceilingMoveDirection = ClimbOrientation.normalizeHorizontal(moveDirection);
+        ceilingSupportBlock = contact.supportBlock();
+        ceilingSurfaceY = contact.surfaceY();
+        ceilingClearance = contact.clearance();
+        ledgeHangIdle = false;
+        wallTransferIdleReverse = false;
+        clearLowWallJumpCandidate();
+    }
+
+    public void updateCeilingContact(CeilingContact contact) {
+        ceilingNormal = contact.supportNormal();
+        ceilingAnchorPos = contact.anchorPos();
+        ceilingSupportBlock = contact.supportBlock();
+        ceilingSurfaceY = contact.surfaceY();
+        ceilingClearance = contact.clearance();
+    }
+
     public void clearAction() {
         action.clear();
     }
@@ -98,6 +146,9 @@ public final class ClimbSession {
         if (inputExpiresAtTick > 0 && tick > inputExpiresAtTick) {
             inputX = 0.0F;
             inputY = 0.0F;
+            inputCameraYaw = Float.NaN;
+            spiderClimbPriorityInput = false;
+            clearSpiderHandoff();
             inputExpiresAtTick = 0;
         }
     }
@@ -105,7 +156,27 @@ public final class ClimbSession {
     public void clearInput() {
         inputX = 0.0F;
         inputY = 0.0F;
+        inputCameraYaw = Float.NaN;
+        spiderClimbPriorityInput = false;
+        clearSpiderHandoff();
         inputExpiresAtTick = 0;
+    }
+
+    public void beginSpiderHandoff(int expiresAtTick) {
+        spiderHandoffPending = true;
+        spiderHandoffExpiresAtTick = expiresAtTick;
+    }
+
+    public void blockSpiderHandoffUntilRelease() {
+        spiderHandoffPending = false;
+        spiderHandoffExpiresAtTick = 0;
+        spiderHandoffBlockedUntilRelease = true;
+    }
+
+    public void clearSpiderHandoff() {
+        spiderHandoffPending = false;
+        spiderHandoffExpiresAtTick = 0;
+        spiderHandoffBlockedUntilRelease = false;
     }
 
     public void rememberLowWallJumpCandidate(int blockX, int blockZ, double wallTopY, int expiresAtTick) {
@@ -136,6 +207,12 @@ public final class ClimbSession {
         anchorPos = Vec3.ZERO;
         candidateWallNormal = Vec3.ZERO;
         candidateWallTicks = 0;
+        ceilingNormal = Vec3.ZERO;
+        ceilingAnchorPos = Vec3.ZERO;
+        ceilingMoveDirection = Vec3.ZERO;
+        ceilingSupportBlock = BlockPos.ZERO;
+        ceilingSurfaceY = Double.NaN;
+        ceilingClearance = Double.NaN;
         action.clear();
         ledgeDropHoldTicks = 0;
         ledgeDropContact = null;
@@ -144,6 +221,8 @@ public final class ClimbSession {
         ledgeHangIdle = false;
         wallTransferIdleReverse = false;
         previousFreeY = Double.NaN;
+        staminaFallFacingWall = false;
+        staminaFallWallNormal = Vec3.ZERO;
         clearLowWallJumpCandidate();
     }
 }

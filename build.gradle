@@ -33,7 +33,7 @@ minecraft {
             workingDirectory project.file('run')
             property 'forge.logging.markers', 'REGISTRIES'
             property 'forge.logging.console.level', 'info'
-            property 'epicascent.climb.debug', 'false'
+            property 'epicascent.climb.debug', 'true'
             property 'epicascent.climb.leap_debug', 'false'
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
@@ -99,6 +99,13 @@ dependencies {
     def efRuntimeFromRepo = new File(efRepoDir, "build/libs/epic-fight-${epicfight_repo_version}-mc${minecraft_version}-forge.jar")
     implementation fg.deobf("curse.maven:official-epic-fight-x-parcool-1259252:6870242")
     implementation fg.deobf("curse.maven:parcool-482378:7760589")
+    implementation fg.deobf("curse.maven:ba-1544455:8345104")
+    implementation fg.deobf("curse.maven:weapons-of-miracles-epicfight-918614:8238967")
+
+    def epicParcoolMomentumJar = file('libs/optional/epic_parcool_momentum-4.0.0test10.jar')
+    if (epicParcoolMomentumJar.exists()) {
+        runtimeOnly fg.deobf('local.optional:epic_parcool_momentum:4.0.0test10')
+    }
 
     if (efApiFromRepo.exists()) {
         compileOnly name: "epic-fight-${epicfight_repo_version}-mc${minecraft_version}-forge-api", ext: 'jar'
