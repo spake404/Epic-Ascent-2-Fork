@@ -2,7 +2,6 @@ package com.tijon.epicascent.client;
 
 import com.tijon.epicascent.TijonsEpicAscentMod;
 import com.tijon.epicascent.climb2.ClimbSkillAction;
-import com.tijon.epicascent.climb2.ClimbState;
 import io.netty.buffer.Unpooled;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
@@ -79,10 +78,7 @@ public final class ClientInputHandler {
             sendSkillAction(ClimbSkillAction.TOGGLE_LEAP_CURVE, inputY, shiftDown);
         }
 
-        boolean canLeap = climbLatched
-            && wallMode
-            && (ClientClimbStateTracker.state() == ClimbState.WALL_IDLE || ClientClimbStateTracker.state() == ClimbState.WALL_MOVE);
-        if (jumpDown && !jumpWasDown && canLeap) {
+        if (jumpDown && !jumpWasDown) {
             sendSkillAction(ClimbSkillAction.LEAP_UP, inputY, shiftDown);
         }
 

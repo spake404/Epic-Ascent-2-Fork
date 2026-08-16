@@ -50,7 +50,8 @@ public final class WomSpiderClimbCompat {
 
         Integer wallRunning = readData(container, WomDataKeys.WALL_RUNNING, Integer.class);
         Boolean wallGlide = readData(container, WomDataKeys.WALL_GLIDE, Boolean.class);
-        return Boolean.TRUE.equals(wallGlide) || wallRunning != null && wallRunning.intValue() > -2;
+        return Boolean.TRUE.equals(wallGlide)
+            || wallRunning != null && (wallRunning.intValue() > -2 || wallRunning.intValue() == -3);
     }
 
     private static SkillContainer findSpiderTechniques(PlayerPatch<?> playerPatch) {

@@ -2,6 +2,7 @@ package com.tijon.epicascent.skill;
 
 import com.tijon.epicascent.client.ClientClimbInputBridge;
 import com.tijon.epicascent.climb2.ClimbMode;
+import com.tijon.epicascent.climb2.ClimbSession;
 import com.tijon.epicascent.climb2.action.ClimbActionType;
 import com.tijon.epicascent.climb2.action.ClimbActions;
 import com.tijon.epicascent.climb2.ClimbRuntime;
@@ -17,6 +18,7 @@ import yesman.epicfight.skill.Skill;
 import yesman.epicfight.skill.SkillBuilder;
 import yesman.epicfight.skill.SkillContainer;
 import yesman.epicfight.skill.SkillDataKey;
+import yesman.epicfight.world.capabilities.entitypatch.player.PlayerPatch;
 
 import java.util.UUID;
 
@@ -29,6 +31,18 @@ public class WallClimbSkill extends Skill {
     public WallClimbSkill(SkillBuilder<? extends Skill> builder) {
         super(builder);
         this.consumption = 0.0F;
+    }
+
+    @Override
+    public boolean isExecutableState(PlayerPatch<?> playerPatch) {
+        if (playerPatch != null && playerPatch.getOriginal() instanceof ServerPlayer player) {
+            ClimbSession session = ClimbRuntime.session(player);
+            if (session.isActionMode() && session.action.type == ClimbActionType.JUMP_WALL_MOUNT) {
+                return true;
+            }
+        }
+
+        return super.isExecutableState(playerPatch);
     }
 
     @Override

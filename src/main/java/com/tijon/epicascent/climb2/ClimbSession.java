@@ -15,9 +15,7 @@ public final class ClimbSession {
     public float inputY;
     public float inputCameraYaw = Float.NaN;
     public boolean spiderClimbPriorityInput;
-    public boolean spiderHandoffPending;
-    public int spiderHandoffExpiresAtTick;
-    public boolean spiderHandoffBlockedUntilRelease;
+    public boolean wasSpiderClimbing;
     public int inputExpiresAtTick;
     public Vec3 wallNormal = Vec3.ZERO;
     public Vec3 mountStartPos = Vec3.ZERO;
@@ -148,7 +146,6 @@ public final class ClimbSession {
             inputY = 0.0F;
             inputCameraYaw = Float.NaN;
             spiderClimbPriorityInput = false;
-            clearSpiderHandoff();
             inputExpiresAtTick = 0;
         }
     }
@@ -158,25 +155,7 @@ public final class ClimbSession {
         inputY = 0.0F;
         inputCameraYaw = Float.NaN;
         spiderClimbPriorityInput = false;
-        clearSpiderHandoff();
         inputExpiresAtTick = 0;
-    }
-
-    public void beginSpiderHandoff(int expiresAtTick) {
-        spiderHandoffPending = true;
-        spiderHandoffExpiresAtTick = expiresAtTick;
-    }
-
-    public void blockSpiderHandoffUntilRelease() {
-        spiderHandoffPending = false;
-        spiderHandoffExpiresAtTick = 0;
-        spiderHandoffBlockedUntilRelease = true;
-    }
-
-    public void clearSpiderHandoff() {
-        spiderHandoffPending = false;
-        spiderHandoffExpiresAtTick = 0;
-        spiderHandoffBlockedUntilRelease = false;
     }
 
     public void rememberLowWallJumpCandidate(int blockX, int blockZ, double wallTopY, int expiresAtTick) {
@@ -223,6 +202,7 @@ public final class ClimbSession {
         previousFreeY = Double.NaN;
         staminaFallFacingWall = false;
         staminaFallWallNormal = Vec3.ZERO;
+        wasSpiderClimbing = false;
         clearLowWallJumpCandidate();
     }
 }

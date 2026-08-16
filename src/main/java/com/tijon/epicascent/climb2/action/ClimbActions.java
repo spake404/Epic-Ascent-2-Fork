@@ -10,8 +10,10 @@ import com.tijon.epicascent.compat.wom.WomSpiderClimbCompat;
 import com.tijon.epicascent.skill.EpicAscentSkills;
 import com.tijon.epicascent.skill.EpicAscentSkillDataKeys;
 import com.tijon.epicascent.skill.WallClimbSkill;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
@@ -1318,6 +1320,47 @@ public final class ClimbActions {
                 return false;
             }
 
+            return tryStartWithContact(player, session, previousY, contact, true);
+        }
+
+        public static boolean tryStartFromSpiderExit(ServerPlayer player, ClimbSession session, double previousY) {
+            if (player.onGround() || session.inputY < -INPUT_DEADZONE) {
+                return false;
+            }
+
+            WallContact contact = WallContactSolver.findBestContact(
+                player,
+                player.position(),
+                Vec3.ZERO,
+                0.0F,
+                0.0F
+            );
+            return contact != null && tryStartWithContact(player, session, previousY, contact, false);
+        }
+
+        private static boolean tryStartWithContact(
+            ServerPlayer player,
+            ClimbSession session,
+            double previousY,
+            WallContact contact,
+            boolean allowSpiderYield
+        ) {
+            if (shouldYieldToVanillaClimbable(player, contact)) {
+                if (ClimbDebug.ENABLED) {
+                    BlockPos surfaceFront = contact.wallBlock().relative(contact.directionToWall().getOpposite());
+                    TijonsEpicAscentMod.LOGGER.debug(
+                        "[epicascent:vanilla_climbable_priority] player={} tick={} stage=mount_rejected wallBlock={} surfaceFront={}",
+                        player.getGameProfile().getName(),
+                        player.tickCount,
+                        contact.wallBlock(),
+                        surfaceFront
+                    );
+                }
+                return false;
+            }
+
+            float inputCameraYaw = inputCameraYaw(player, session);
+
             LowWallClimbDetector.WallProfile wallProfile = LowWallClimbDetector.classify(player, contact);
             if (ClimbDebug.ENABLED && player.tickCount % 5 == 0) {
                 TijonsEpicAscentMod.LOGGER.debug(
@@ -1383,7 +1426,8 @@ public final class ClimbActions {
                 return false;
             }
 
-            if (WomSpiderClimbCompat.shouldYieldWallMount(player, session.spiderClimbPriorityInput)) {
+            if (allowSpiderYield
+                && WomSpiderClimbCompat.shouldYieldWallMount(player, session.spiderClimbPriorityInput)) {
                 if (ClimbDebug.ENABLED) {
                     TijonsEpicAscentMod.LOGGER.debug(
                         "[epicascent:wom_spider_priority] player={} tick={} result=yield wallBlock={} normal={}",
@@ -1414,6 +1458,20 @@ public final class ClimbActions {
                 jumpWallMount ? ClimbActionType.JUMP_WALL_MOUNT : ClimbActionType.WALL_MOUNT
             );
             return true;
+        }
+
+        private static boolean shouldYieldToVanillaClimbable(ServerPlayer player, WallContact contact) {
+            if (player.onClimbable()) {
+                return true;
+            }
+
+            BlockPos surfaceFront = contact.wallBlock().relative(contact.directionToWall().getOpposite());
+            for (int offsetY = -1; offsetY <= 1; offsetY++) {
+                if (player.level().getBlockState(surfaceFront.offset(0, offsetY, 0)).is(BlockTags.CLIMBABLE)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static boolean tryStartJumpLedgeClimb(

@@ -16,7 +16,6 @@ import yesman.epicfight.skill.SkillContainer;
 
 public final class ClimbSystem {
     private static final int LOST_WALL_GRACE_TICKS = 4;
-    private static final int SPIDER_HANDOFF_TIMEOUT_TICKS = 3;
     private static final double INPUT_DEADZONE = 0.15D;
     private static final double WALL_TRANSFER_INPUT_THRESHOLD = -0.65D;
 
@@ -24,12 +23,50 @@ public final class ClimbSystem {
     }
 
     static void tickMode(ServerPlayer serverPlayer, ClimbSession session) {
+        if (yieldToVanillaClimbable(serverPlayer, session)) {
+            return;
+        }
+
         switch (session.mode) {
             case NONE -> tickNone(serverPlayer, session);
             case WALL -> tickWall(serverPlayer, session);
             case ACTION -> tickAction(serverPlayer, session);
             case CEILING -> tickCeiling(serverPlayer, session);
         }
+    }
+
+    private static boolean yieldToVanillaClimbable(ServerPlayer player, ClimbSession session) {
+        if (!player.onClimbable()) {
+            return false;
+        }
+
+        boolean wallMountAction = session.isActionMode()
+            && (session.action.type == ClimbActionType.WALL_MOUNT
+                || session.action.type == ClimbActionType.JUMP_WALL_MOUNT
+                || session.action.type == ClimbActionType.WALL_MOUNT_IDLE_BRIDGE);
+        if (session.isWallMode() || wallMountAction || session.staminaFallFacingWall) {
+            if (ClimbDebug.ENABLED) {
+                TijonsEpicAscentMod.LOGGER.debug(
+                    "[epicascent:vanilla_climbable_priority] player={} tick={} stage=release mode={} state={} action={}",
+                    player.getGameProfile().getName(),
+                    player.tickCount,
+                    session.mode,
+                    session.state,
+                    session.action.type
+                );
+            }
+            reset(player, session);
+            return true;
+        }
+
+        if (session.mode == ClimbMode.NONE) {
+            session.wasSpiderClimbing = false;
+            session.previousFreeY = player.getY();
+            session.clearLowWallJumpCandidate();
+            return true;
+        }
+
+        return false;
     }
 
     public static void toggleLeapCurve(ServerPlayer player) {
@@ -220,6 +257,12 @@ public final class ClimbSystem {
     }
 
     private static boolean canStartAction(ClimbSession session, ClimbActionType action) {
+        if (action == ClimbActionType.LEAP_UP
+            && session.isActionMode()
+            && session.action.type == ClimbActionType.JUMP_WALL_MOUNT) {
+            return true;
+        }
+
         if (session.mode != ClimbMode.WALL || session.action.isActive()) {
             return false;
         }
@@ -257,6 +300,13 @@ public final class ClimbSystem {
             return;
         }
 
+        boolean spiderActive = WomSpiderClimbCompat.isSpiderWallMovementActive(player);
+        if (spiderActive) {
+            session.wasSpiderClimbing = true;
+            session.previousFreeY = player.getY();
+            return;
+        }
+
         double previousY = session.previousFreeY;
         session.previousFreeY = player.getY();
         if (session.lowWallJumpCandidate && player.tickCount > session.lowWallJumpExpiresAtTick) {
@@ -265,6 +315,14 @@ public final class ClimbSystem {
 
         if (ClimbActions.LedgeDrop.tickHold(player, session)) {
             return;
+        }
+
+        if (session.wasSpiderClimbing) {
+            session.wasSpiderClimbing = false;
+            if (deadzone(session.inputY) >= 0.0D
+                && ClimbActions.WallMount.tryStartFromSpiderExit(player, session, previousY)) {
+                return;
+            }
         }
 
         ClimbActions.WallMount.tryStart(player, session, previousY);
@@ -394,6 +452,10 @@ public final class ClimbSystem {
     }
 
     private static void tickAction(ServerPlayer player, ClimbSession session) {
+        if (tickSpiderHandoff(player, session)) {
+            return;
+        }
+
         if (session.ledgeDropPending) {
             if (player.tickCount < session.ledgeDropStartTick) {
                 ClimbMovementDriver.applyVelocity(player, Vec3.ZERO);
@@ -409,51 +471,30 @@ public final class ClimbSystem {
     }
 
     private static boolean tickSpiderHandoff(ServerPlayer player, ClimbSession session) {
-        boolean eligibleState = session.state == ClimbState.WALL_IDLE || session.state == ClimbState.WALL_MOVE;
-        boolean requested = eligibleState
+        boolean eligibleState = session.isWallMode()
+            && (session.state == ClimbState.WALL_IDLE || session.state == ClimbState.WALL_MOVE);
+        boolean eligibleAction = session.isActionMode() && isSpiderInterruptibleMountAction(session.action.type);
+        boolean requested = (eligibleState || eligibleAction)
             && session.spiderClimbPriorityInput
             && WomSpiderClimbCompat.shouldYieldWallMount(player, true);
         if (!requested) {
-            session.clearSpiderHandoff();
             return false;
         }
 
-        if (WomSpiderClimbCompat.isSpiderWallMovementActive(player)) {
-            completeSpiderHandoff(player, session);
-            return true;
-        }
-
-        if (session.spiderHandoffBlockedUntilRelease) {
-            return true;
-        }
-
-        if (!session.spiderHandoffPending) {
-            session.beginSpiderHandoff(player.tickCount + SPIDER_HANDOFF_TIMEOUT_TICKS);
-            if (ClimbDebug.ENABLED) {
-                TijonsEpicAscentMod.LOGGER.debug(
-                    "[epicascent:wom_spider_handoff] player={} tick={} stage=request expiresAt={}",
-                    player.getGameProfile().getName(),
-                    player.tickCount,
-                    session.spiderHandoffExpiresAtTick
-                );
-            }
-        } else if (player.tickCount >= session.spiderHandoffExpiresAtTick) {
-            session.blockSpiderHandoffUntilRelease();
-            if (ClimbDebug.ENABLED) {
-                TijonsEpicAscentMod.LOGGER.debug(
-                    "[epicascent:wom_spider_handoff] player={} tick={} stage=timeout",
-                    player.getGameProfile().getName(),
-                    player.tickCount
-                );
-            }
-        }
+        completeSpiderHandoff(player, session);
         return true;
+    }
+
+    private static boolean isSpiderInterruptibleMountAction(ClimbActionType action) {
+        return action == ClimbActionType.WALL_MOUNT
+            || action == ClimbActionType.JUMP_WALL_MOUNT
+            || action == ClimbActionType.WALL_MOUNT_IDLE_BRIDGE;
     }
 
     private static void completeSpiderHandoff(ServerPlayer player, ClimbSession session) {
         if (ClimbDebug.ENABLED) {
             TijonsEpicAscentMod.LOGGER.debug(
-                "[epicascent:wom_spider_handoff] player={} tick={} stage=confirmed pos={} velocity={}",
+                "[epicascent:wom_spider_handoff] player={} tick={} stage=immediate pos={} velocity={}",
                 player.getGameProfile().getName(),
                 player.tickCount,
                 player.position(),

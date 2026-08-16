@@ -3,6 +3,7 @@ package com.tijon.epicascent.client;
 import com.tijon.epicascent.TijonsEpicAscentMod;
 import com.tijon.epicascent.climb2.ClimbDebug;
 import com.tijon.epicascent.climb2.ClimbState;
+import com.tijon.epicascent.climb2.action.ClimbActionType;
 import com.tijon.epicascent.compat.wom.client.WomSpiderClimbClientCompat;
 import com.tijon.epicascent.skill.EpicAscentSkillDataKeys;
 import com.tijon.epicascent.skill.EpicAscentSkills;
@@ -201,10 +202,13 @@ public final class ClientClimbInputBridge {
         currentInputY = sampled[1];
         currentCameraYaw = readCameraYaw();
         currentSpiderClimbPriorityInput = WomSpiderClimbClientCompat.shouldYieldToSpiderClimb(event);
-        boolean spiderHandoffRequested = wallMode
-            && currentSpiderClimbPriorityInput
+        boolean spiderHandoffEligible = (wallMode
             && (ClientClimbStateTracker.state() == ClimbState.WALL_IDLE
-                || ClientClimbStateTracker.state() == ClimbState.WALL_MOVE);
+                || ClientClimbStateTracker.state() == ClimbState.WALL_MOVE))
+            || (ClientClimbStateTracker.isActionMode()
+                && isSpiderInterruptibleMountAction(ClientClimbStateTracker.action()));
+        boolean spiderHandoffRequested = spiderHandoffEligible
+            && currentSpiderClimbPriorityInput;
 
         if (!climbControlled) {
             syncClientInputSkillData();
@@ -232,6 +236,12 @@ public final class ClientClimbInputBridge {
             }
         }
         syncClientInputSkillData();
+    }
+
+    private static boolean isSpiderInterruptibleMountAction(ClimbActionType action) {
+        return action == ClimbActionType.WALL_MOUNT
+            || action == ClimbActionType.JUMP_WALL_MOUNT
+            || action == ClimbActionType.WALL_MOUNT_IDLE_BRIDGE;
     }
 
     public static void suppressLocalPlayerMovement() {
